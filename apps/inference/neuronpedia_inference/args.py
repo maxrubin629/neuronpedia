@@ -37,6 +37,7 @@ def parse_env_and_args():
     args.nnsight = os.getenv("NNSIGHT", "").lower() == "true"
     args.nnsight_max_memory = os.getenv("NNSIGHT_MAX_MEMORY")
     args.chatspace = os.getenv("CHATSPACE", "").lower() == "true"
+    args.mlx = os.getenv("MLX", "").lower() == "true"
 
     return args
 

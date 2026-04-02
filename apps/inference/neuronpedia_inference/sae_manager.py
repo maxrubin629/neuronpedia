@@ -8,6 +8,7 @@ from neuronpedia_inference.config import (
     get_sae_lens_ids_from_neuronpedia_id,
     get_saelens_neuronpedia_directory_df,
 )
+from neuronpedia_inference.mlx_sae import is_mlx_sae_model, load_mlx_sae
 from neuronpedia_inference.saes.saelens import SaeLensSAE  # type: ignore
 
 logger = logging.getLogger(__name__)
@@ -100,18 +101,22 @@ class SAEManager:
         start_time = time.time()
         logger.info(f"Loading SAE: {sae_id}")
 
-        sae_lens_release, sae_lens_id = get_sae_lens_ids_from_neuronpedia_id(
-            model_id=model_id,
-            neuronpedia_id=sae_id,
-            df_exploded=get_saelens_neuronpedia_directory_df(),
-        )
+        if is_mlx_sae_model(model_id):
+            loaded_sae = load_mlx_sae(sae_id)
+            hook_name = loaded_sae.cfg.metadata.hook_name
+        else:
+            sae_lens_release, sae_lens_id = get_sae_lens_ids_from_neuronpedia_id(
+                model_id=model_id,
+                neuronpedia_id=sae_id,
+                df_exploded=get_saelens_neuronpedia_directory_df(),
+            )
 
-        loaded_sae, hook_name = SaeLensSAE.load(
-            release=sae_lens_release,
-            sae_id=sae_lens_id,
-            device=self.device,
-            dtype=self.config.sae_dtype,
-        )
+            loaded_sae, hook_name = SaeLensSAE.load(
+                release=sae_lens_release,
+                sae_id=sae_lens_id,
+                device=self.device,
+                dtype=self.config.sae_dtype,
+            )
 
         self.sae_data[sae_id] = {
             "sae": loaded_sae,

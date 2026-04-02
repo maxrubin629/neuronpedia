@@ -2,8 +2,20 @@
 /* eslint-disable no-await-in-loop */
 
 import { prisma } from '@/lib/db';
+import { LOCALHOST_INFERENCE_HOST } from '@/lib/db/inference-host-source';
 import { importConfigFromS3, importJsonlString } from '@/lib/db/import';
 import { IS_LOCALHOST } from '@/lib/env';
+import {
+  getGptOssLocalInferenceHostRecord,
+  getGptOssLocalInferenceHostSourceRecord,
+  getGptOssModelPatch,
+  getGptOssReleasePatch,
+  getGptOssSourcePatch,
+  getGptOssSourceSetPatch,
+  GPT_OSS_MODEL_ID,
+  GPT_OSS_SOURCE_SET_NAME,
+  isGptOssModelId,
+} from '@/lib/utils/gpt-oss-bootstrap';
 import {
   DATASET_BASE_PATH,
   downloadAndDecompressFile,
@@ -25,6 +37,106 @@ enum ExplanationImportType {
   TRUE = 'true',
   ONLY = 'only',
   FALSE = 'false',
+}
+
+async function repairGptOssImport(modelId: string) {
+  if (!isGptOssModelId(modelId)) {
+    return;
+  }
+
+  const importedSources = await prisma.source.findMany({
+    where: {
+      modelId,
+      setName: GPT_OSS_SOURCE_SET_NAME,
+    },
+    select: {
+      id: true,
+    },
+    orderBy: {
+      id: 'asc',
+    },
+  });
+
+  const importedSourceIds = importedSources.map((source) => source.id);
+
+  if (importedSourceIds.length === 0) {
+    return;
+  }
+
+  await prisma.model.updateMany({
+    where: {
+      id: GPT_OSS_MODEL_ID,
+    },
+    data: getGptOssModelPatch(importedSourceIds),
+  });
+
+  await prisma.sourceSet.updateMany({
+    where: {
+      modelId: GPT_OSS_MODEL_ID,
+      name: GPT_OSS_SOURCE_SET_NAME,
+    },
+    data: getGptOssSourceSetPatch(),
+  });
+
+  await prisma.source.updateMany({
+    where: {
+      modelId: GPT_OSS_MODEL_ID,
+      setName: GPT_OSS_SOURCE_SET_NAME,
+      id: {
+        in: importedSourceIds,
+      },
+    },
+    data: getGptOssSourcePatch(),
+  });
+
+  const importedSourceSets = await prisma.sourceSet.findMany({
+    where: {
+      modelId: GPT_OSS_MODEL_ID,
+      name: GPT_OSS_SOURCE_SET_NAME,
+    },
+    select: {
+      releaseName: true,
+    },
+  });
+
+  const releaseNames = importedSourceSets
+    .map((sourceSet) => sourceSet.releaseName)
+    .filter((releaseName): releaseName is string => Boolean(releaseName));
+
+  for (const releaseName of releaseNames) {
+    await prisma.sourceRelease.updateMany({
+      where: {
+        name: releaseName,
+      },
+      data: getGptOssReleasePatch(importedSourceIds),
+    });
+  }
+
+  if (!IS_LOCALHOST) {
+    return;
+  }
+
+  const localhostInferenceHost = getGptOssLocalInferenceHostRecord(LOCALHOST_INFERENCE_HOST);
+
+  await prisma.inferenceHostSource.upsert({
+    where: {
+      id: localhostInferenceHost.id,
+    },
+    update: localhostInferenceHost,
+    create: localhostInferenceHost,
+  });
+
+  for (const sourceId of importedSourceIds) {
+    const hostSourceRecord = getGptOssLocalInferenceHostSourceRecord(sourceId);
+
+    await prisma.inferenceHostSourceOnSource.upsert({
+      where: {
+        sourceId_sourceModelId_inferenceHostId: hostSourceRecord,
+      },
+      update: hostSourceRecord,
+      create: hostSourceRecord,
+    });
+  }
 }
 
 export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
@@ -57,6 +169,7 @@ export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
 
         if (explanations !== ExplanationImportType.ONLY) {
           enqueueProgress(controller, 0.25, '(1 of 4) Importing Metadata...');
+          const shouldRepairLocalGptOss = isGptOssModelId(modelId);
           /* RELEASE */
           try {
             const releaseLines = await downloadFileJsonlParsedLines(`${path}/release.jsonl`);
@@ -165,6 +278,10 @@ export const GET = withOptionalUser(async (request: RequestOptionalUser) => {
             }
           } catch (error) {
             console.error('Error importing inference host source connections:', error);
+          }
+
+          if (shouldRepairLocalGptOss) {
+            await repairGptOssImport(modelId);
           }
 
           /* FEATURES */

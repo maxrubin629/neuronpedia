@@ -2,8 +2,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Activation, ExplanationModelType, UserSecretType } from '@prisma/client';
 import OpenAI from 'openai';
-import { AutoInterpModelType, getAnthropicModelId, isReasoningModel, OPENROUTER_BASE_URL } from '../utils/autointerp';
+import {
+  AutoInterpModelType,
+  getAnthropicModelId,
+  isLocalAutoInterpModel,
+  isReasoningModel,
+  OPENROUTER_BASE_URL,
+} from '../utils/autointerp';
 import { makeAnthropicMessage, makeGeminiMessage, makeOAIactivation, makeOaiMessage } from './autointerp-shared';
+import { callLocalAutointerpChat } from './local-autointerp';
 
 const systemMessage = `We're studying neurons in a neural network. Each neuron looks for some particular thing in a short document. Look at the parts of the document the neuron activates for and summarize in a single sentence what the neuron is looking for. Don't list examples of words.
 
@@ -238,6 +245,25 @@ ${
     : ''
 }
 Explanation of neuron 4 behavior: the main thing this neuron does is find`;
+
+  if (isLocalAutoInterpModel(explanationModel.name, explanationModelOpenRouterId)) {
+    const messages = [
+      makeOaiMessage('user', firstUserMessage),
+      makeOaiMessage('assistant', firstAssistantMessage),
+      makeOaiMessage('user', secondUserMessage),
+      makeOaiMessage('assistant', secondAssistantMessage),
+      makeOaiMessage('user', thirdUserMessage),
+      makeOaiMessage('assistant', thirdAssistantMessage),
+      makeOaiMessage('user', newMessage),
+    ];
+    return callLocalAutointerpChat({
+      model: explanationModelOpenRouterId || explanationModel.name,
+      system: systemMessage,
+      messages,
+      maxTokens: 4096,
+      temperature: 1.0,
+    });
+  }
 
   if (explainerModelType === AutoInterpModelType.OPENAI || explainerKeyType === UserSecretType.OPENROUTER) {
     const openai = new OpenAI({

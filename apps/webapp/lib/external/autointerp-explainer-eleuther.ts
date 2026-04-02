@@ -6,15 +6,16 @@ export const generateExplanationEleutherActsTop20 = async (
   explanationModel: ExplanationModelType,
   explainerKey: string,
 ) => {
-  if (!explanationModel.openRouterModelId) {
+  const modelName = explanationModel.openRouterModelId || explanationModel.name;
+  if (!modelName) {
     throw new Error('Explaining using np-auto-interp requires an OpenRouter model id.');
   }
 
   const result = await AUTOINTERP_SERVER_API.explainDefaultPost({
     explainDefaultPostRequest: {
       activations,
-      openrouterKey: explainerKey,
-      model: explanationModel.openRouterModelId,
+      openrouterKey: explainerKey || '',
+      model: modelName,
     },
   });
 

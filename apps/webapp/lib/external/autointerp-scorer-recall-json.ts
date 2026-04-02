@@ -2,9 +2,10 @@ import { prisma } from '@/lib/db';
 import { ActivationPartial } from '@/prisma/generated/zod';
 import { Activation, Explanation, ExplanationScoreModel, UserSecretType } from '@prisma/client';
 import OpenAI from 'openai';
-import { ERROR_RECALL_ALT_FAILED, OPENROUTER_BASE_URL } from '../utils/autointerp';
+import { ERROR_RECALL_ALT_FAILED, isLocalAutoInterpModel, OPENROUTER_BASE_URL } from '../utils/autointerp';
 import { AuthenticatedUser } from '../with-user';
 import { makeOaiMessage } from './autointerp-shared';
+import { callLocalAutointerpJson } from './local-autointerp';
 
 const ERROR_ON_RECALL_REQUEST = 'Error';
 
@@ -182,6 +183,34 @@ Only respond with in JSON with the format {"match": true, "reason": [reason why 
     makeOaiMessage('user', thirdUserMessage),
   ];
   const rawMessages = JSON.stringify(messages);
+  if (isLocalAutoInterpModel(scorerModel, explanationScoreModelOpenRouterId)) {
+    try {
+      const matchResponseParsed = await callLocalAutointerpJson<{
+        match?: boolean;
+        reason?: string;
+      }>({
+        model: explanationScoreModelOpenRouterId || scorerModel,
+        system: systemPromptScore,
+        messages,
+        maxTokens: 5000,
+        temperature: 0,
+        responseFormat: 'json_object',
+      });
+      return {
+        match: Boolean(matchResponseParsed.match),
+        reason: String(matchResponseParsed.reason || ''),
+        messages: rawMessages,
+      };
+    } catch (e) {
+      console.log(e);
+      return {
+        match: false,
+        reason: ERROR_ON_RECALL_REQUEST,
+        messages: rawMessages,
+      };
+    }
+  }
+
   try {
     const chatCompletion = await openai.chat.completions.create({
       messages,

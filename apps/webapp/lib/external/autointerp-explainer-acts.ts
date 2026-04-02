@@ -2,8 +2,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Activation, ExplanationModelType, Neuron, UserSecretType } from '@prisma/client';
 import OpenAI from 'openai';
-import { AutoInterpModelType, getAnthropicModelId, OPENROUTER_BASE_URL } from '../utils/autointerp';
+import { AutoInterpModelType, getAnthropicModelId, isLocalAutoInterpModel, OPENROUTER_BASE_URL } from '../utils/autointerp';
 import { makeAnthropicMessage, makeGeminiMessage, makeOaiMessage } from './autointerp-shared';
+import { callLocalAutointerpChat } from './local-autointerp';
 
 const TOKENS_AROUND_MAX_ACTIVATING_TOKEN = 24;
 
@@ -234,6 +235,26 @@ ${formatTopActivatingTexts(activations)}
 Explanation of neuron 5 behavior: `;
 
   console.log(newMessage);
+
+  if (isLocalAutoInterpModel(explanationModel.name, explanationModelOpenRouterId)) {
+    const messages = [
+      makeOaiMessage('user', firstUserMessage),
+      makeOaiMessage('assistant', firstAssistantMessage),
+      makeOaiMessage('user', secondUserMessage),
+      makeOaiMessage('assistant', secondAssistantMessage),
+      makeOaiMessage('user', thirdUserMessage),
+      makeOaiMessage('assistant', thirdAssistantMessage),
+      makeOaiMessage('user', newMessage),
+    ];
+    const explanationString = await callLocalAutointerpChat({
+      model: explanationModelOpenRouterId || explanationModel.name,
+      system: systemMessage,
+      messages,
+      maxTokens: 4096,
+      temperature: 1.0,
+    });
+    return postProcessExplanation(explanationString);
+  }
 
   if (explainerModelType === AutoInterpModelType.OPENAI || explainerKeyType === UserSecretType.OPENROUTER) {
     const openai = new OpenAI({

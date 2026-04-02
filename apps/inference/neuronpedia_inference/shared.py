@@ -10,6 +10,7 @@ import torch
 # from transformer_lens.model_bridge import TransformerBridge
 from nnterp import StandardizedTransformer
 from transformer_lens import HookedTransformer
+from neuronpedia_inference.mlx_runtime import MLXSteerModel
 
 # vLLM/chatspace only available on Linux
 try:
@@ -73,13 +74,13 @@ def with_request_lock():
 
 
 class Model:
-    _instance: "HookedTransformer | StandardizedTransformer | VLLMSteerModel"  # type: ignore  # | TransformerBridge
+    _instance: "HookedTransformer | StandardizedTransformer | VLLMSteerModel | MLXSteerModel"  # type: ignore  # | TransformerBridge
 
     @classmethod
     def get_instance(
         cls,
     ) -> (
-        "HookedTransformer | StandardizedTransformer | VLLMSteerModel"
+        "HookedTransformer | StandardizedTransformer | VLLMSteerModel | MLXSteerModel"
     ):  # | TransformerBridge:
         if cls._instance is None:
             raise ValueError("Model not initialized")
@@ -88,7 +89,7 @@ class Model:
     @classmethod
     def set_instance(
         cls,
-        model: "HookedTransformer | StandardizedTransformer | VLLMSteerModel",  # | TransformerBridge
+        model: "HookedTransformer | StandardizedTransformer | VLLMSteerModel | MLXSteerModel",  # | TransformerBridge
     ) -> None:
         cls._instance = model
 
@@ -106,6 +107,7 @@ TLENS_MODEL_ID_TO_HF_MODEL_ID = {
     "gpt2-small": "openai-community/gpt2",
     "gemma-2-2b": "google/gemma-2-2b",
     "gemma-2-2b-it": "google/gemma-2-2b-it",
+    "gpt-oss-20b": "openai/gpt-oss-20b",
 }
 
 

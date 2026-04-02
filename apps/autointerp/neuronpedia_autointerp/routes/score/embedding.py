@@ -1,23 +1,24 @@
 import traceback
 
-import torch
 from fastapi import HTTPException
-from neuronpedia_autointerp.utils import (
-    convert_embedding_output_to_score_embedding_output,
-    per_feature_scores_embedding,
+from neuronpedia_autointerp_client.models.score_embedding_post200_response_breakdown_inner import (
+    ScoreEmbeddingPost200ResponseBreakdownInner,
 )
+from neuronpedia_autointerp.utils import per_feature_scores_embedding
 from neuronpedia_autointerp_client.models.score_embedding_post200_response import (
     ScoreEmbeddingPost200Response,
 )
 from neuronpedia_autointerp_client.models.score_embedding_post_request import (
     ScoreEmbeddingPostRequest,
 )
-from sae_auto_interp.features import Example, Feature, FeatureRecord
-from sae_auto_interp.scorers import EmbeddingScorer
-from sae_auto_interp.scorers.scorer import ScorerResult
+
+from neuronpedia_autointerp.local_mlx import (
+    LOCAL_AUTOINTERP_RUNTIME,
+    activation_text_from_tokens,
+)
 
 
-async def generate_score_embedding(request: ScoreEmbeddingPostRequest, model):  # type: ignore
+async def generate_score_embedding(request: ScoreEmbeddingPostRequest):
     """
     Generate a score for a given set of activations and explanation. This endpoint expects:
 
@@ -30,31 +31,25 @@ async def generate_score_embedding(request: ScoreEmbeddingPostRequest, model):  
     Returns a score based on embedding similarity and a detailed breakdown of the scoring.
     """
     try:
-        feature = Feature("feature", 0)
-        activating_examples = []
-        non_activating_examples = []
-
-        for activation in request.activations:
-            example = Example(activation.tokens, torch.tensor(activation.values))  # type: ignore
-            if sum(activation.values) > 0:
-                activating_examples.append(example)
-            else:
-                non_activating_examples.append(example)
-
-        feature_record = FeatureRecord(feature)
-        feature_record.test = [activating_examples]
-        feature_record.extra_examples = non_activating_examples  # type: ignore
-        feature_record.random_examples = non_activating_examples  # type: ignore
-        feature_record.explanation = request.explanation  # type: ignore
-
-        scorer = EmbeddingScorer(model)
-        result: ScorerResult = await scorer.__call__(feature_record)  # type: ignore
-        score = per_feature_scores_embedding(result.score)
+        texts = [activation_text_from_tokens(activation.tokens) for activation in request.activations]
+        similarities = LOCAL_AUTOINTERP_RUNTIME.score_embedding(
+            request.explanation,
+            texts,
+        )
         breakdown = [
-            convert_embedding_output_to_score_embedding_output(item)
-            for item in result.score
+            ScoreEmbeddingPost200ResponseBreakdownInner(
+                text=text,
+                distance=1 if sum(activation.values) > 0 else -1,
+                similarity=similarity,
+            )
+            for activation, text, similarity in zip(request.activations, texts, similarities)
         ]
-
+        score = per_feature_scores_embedding(
+            [
+                {"distance": item.distance, "similarity": item.similarity}
+                for item in breakdown
+            ]
+        )
         return ScoreEmbeddingPost200Response(score=score, breakdown=breakdown)
 
     except Exception as e:

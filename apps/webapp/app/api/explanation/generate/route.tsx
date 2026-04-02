@@ -12,6 +12,7 @@ import {
   ERROR_REQUIRES_OPENROUTER,
   getAutoInterpModelTypeFromModelId,
   getKeyTypeForAutoInterpModelType,
+  isLocalAutoInterpModel,
   requiresOpenRouterForExplanationType,
 } from '@/lib/utils/autointerp';
 import { RequestAuthedUser, withAuthedUser } from '@/lib/with-user';
@@ -107,6 +108,7 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       return NextResponse.json({ message: 'Unsupported explanation model' }, { status: 400 });
     }
     const explanationModelOpenRouterId = explanationModel.openRouterModelId;
+    const useLocalAutoInterp = isLocalAutoInterpModel(explanationModel.name, explanationModelOpenRouterId);
 
     // get explanations for this neuron and if the explanation type and model already exist, return error
     const existingExplanation = await prisma.explanation.findFirst({
@@ -130,32 +132,36 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
     // ensure that the scorer model type is supported and user has a key for it
     // if modelType is unknown (eg llama) we use openrouter
     const explainerModelType = getAutoInterpModelTypeFromModelId(explanationModel.name || '');
-    let explainerKey: string | null = null;
+    let explainerKey: string | null = '';
     let explainerKeyType: UserSecretType = getKeyTypeForAutoInterpModelType(explainerModelType);
-    let key = await getAutoInterpKeyToUse(explainerKeyType, user);
-    console.log(`explainerKeyType: ${explainerKeyType}`);
-    if (!key) {
-      console.log('no key found, falling back to openrouter');
-      // fall back to look for openrouter key
-      explainerKeyType = UserSecretType.OPENROUTER;
-      key = await getAutoInterpKeyToUse(explainerKeyType, user);
-
+    if (!useLocalAutoInterp) {
+      let key = await getAutoInterpKeyToUse(explainerKeyType, user);
+      console.log(`explainerKeyType: ${explainerKeyType}`);
       if (!key) {
-        if (requiresOpenRouterForExplanationType(explanationType.name)) {
-          return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+        console.log('no key found, falling back to openrouter');
+        // fall back to look for openrouter key
+        explainerKeyType = UserSecretType.OPENROUTER;
+        key = await getAutoInterpKeyToUse(explainerKeyType, user);
+
+        if (!key) {
+          if (requiresOpenRouterForExplanationType(explanationType.name)) {
+            return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+          }
+          console.log('no openrouter key found either');
+          return NextResponse.json({ message: ERROR_NO_AUTOINTERP_KEY }, { status: 400 });
         }
-        console.log('no openrouter key found either');
-        return NextResponse.json({ message: ERROR_NO_AUTOINTERP_KEY }, { status: 400 });
       }
+      explainerKey = key;
     }
-    explainerKey = key;
 
     if (explanationType.name === 'eleuther_acts_top20') {
-      // this requires openrouter key
-      explainerKeyType = UserSecretType.OPENROUTER;
-      explainerKey = (await getAutoInterpKeyToUse(explainerKeyType, user)) || null;
-      if (!explainerKey) {
-        return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+      if (!useLocalAutoInterp) {
+        // this requires openrouter key
+        explainerKeyType = UserSecretType.OPENROUTER;
+        explainerKey = (await getAutoInterpKeyToUse(explainerKeyType, user)) || null;
+        if (!explainerKey) {
+          return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+        }
       }
 
       let activations = await prisma.activation.findMany({

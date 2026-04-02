@@ -5,11 +5,11 @@ from collections.abc import Awaitable, Callable
 
 import sentry_sdk
 from fastapi import Body
-import torch
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from neuronpedia_autointerp_client.models.explain_default_post_request import (
     ExplainDefaultPostRequest,
 )
@@ -19,8 +19,8 @@ from neuronpedia_autointerp_client.models.score_embedding_post_request import (
 from neuronpedia_autointerp_client.models.score_fuzz_detection_post_request import (
     ScoreFuzzDetectionPostRequest,
 )
-from sentence_transformers import SentenceTransformer
 
+from neuronpedia_autointerp.local_mlx import LOCAL_AUTOINTERP_RUNTIME
 from neuronpedia_autointerp.routes.explain.default import explain_default
 from neuronpedia_autointerp.routes.score.embedding import generate_score_embedding
 from neuronpedia_autointerp.routes.score.fuzz_detection import (
@@ -51,20 +51,23 @@ if os.getenv("SENTRY_DSN"):
         },
     )
 
-model = None
+class LocalChatMessage(BaseModel):
+    role: str
+    content: str
 
 
-def initialize_globals():
-    print("initializing globals")
-    global model
-    if torch.cuda.is_available():
-        model = SentenceTransformer(
-            "dunzhang/stella_en_400M_v5",
-            trust_remote_code=True,  # type: ignore[call-arg]
-        ).cuda()
-        print("initialized embedding model")
-    else:
-        print("no cuda available, not initializing embedding model")
+class LocalChatCompletionRequest(BaseModel):
+    model: str
+    system: str | None = None
+    messages: list[LocalChatMessage]
+    maxTokens: int = 160
+    temperature: float = 0.0
+    responseFormat: str | None = None
+
+
+class LocalEmbedTextRequest(BaseModel):
+    texts: list[str]
+    dimensions: int = 256
 
 
 @router.post("/explain/default")
@@ -90,10 +93,8 @@ async def explanation_endpoint(
 
 @router.post("/score/embedding")
 async def score_embedding_endpoint(request: ScoreEmbeddingPostRequest):
-    if model is None:
-        raise HTTPException(status_code=500, detail="Model not initialized")
     print("Score Embedding Called")
-    return await generate_score_embedding(request, model)
+    return await generate_score_embedding(request)
 
 
 @router.post("/score/fuzz-detection")
@@ -102,13 +103,35 @@ async def score_fuzz_detection_endpoint(request: ScoreFuzzDetectionPostRequest):
     return await generate_score_fuzz_detection(request)
 
 
+@router.post("/internal/chat-completion")
+async def local_chat_completion_endpoint(request: LocalChatCompletionRequest):
+    if not LOCAL_AUTOINTERP_RUNTIME.supports_local_model(request.model):
+        raise HTTPException(status_code=400, detail="Unsupported local model")
+    content = LOCAL_AUTOINTERP_RUNTIME.complete(
+        model_name=request.model,
+        system=request.system,
+        messages=[message.model_dump() for message in request.messages],
+        max_tokens=request.maxTokens,
+        temperature=request.temperature,
+        response_format=request.responseFormat,
+    )
+    return {"content": content}
+
+
+@router.post("/internal/embed-text")
+async def local_embed_text_endpoint(request: LocalEmbedTextRequest):
+    embeddings = LOCAL_AUTOINTERP_RUNTIME.embed_texts(request.texts)
+    sliced_embeddings = [embedding[: request.dimensions] for embedding in embeddings]
+    return {"embeddings": sliced_embeddings}
+
+
 app = FastAPI()
 app.include_router(router)
 
 
 @app.on_event("startup")  # type: ignore[deprecated]
 async def startup_event():
-    initialize_globals()
+    return None
 
 
 @app.middleware("http")

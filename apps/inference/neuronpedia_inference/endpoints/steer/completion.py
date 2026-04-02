@@ -29,6 +29,7 @@ from neuronpedia_inference.inference_utils.steering import (
     remove_sse_formatting,
     stream_lock,
 )
+from neuronpedia_inference.mlx_runtime import MLXSteerModel
 from neuronpedia_inference.sae_manager import SAEManager
 from neuronpedia_inference.shared import Model, with_request_lock
 from neuronpedia_inference.utils import make_logprob_from_logits
@@ -87,7 +88,7 @@ async def completion(request: SteerCompletionRequest):
         prompt = bos_token + prompt
 
     tokens = []
-    if isinstance(model, HookedTransformer):
+    if isinstance(model, HookedTransformer | MLXSteerModel):
         tokens = model.to_tokens(
             prompt, prepend_bos=model.cfg.tokenizer_prepends_bos, truncate=False
         )[0]
@@ -171,7 +172,9 @@ async def run_batched_generate(
         model = Model.get_instance()
         sae_manager = SAEManager.get_instance()
 
-        if seed is not None:
+        if seed is not None and isinstance(model, MLXSteerModel):
+            model.set_seed(seed)
+        elif seed is not None:
             torch.manual_seed(seed)
 
         # for TransformerLens, use steering_hook
@@ -180,6 +183,21 @@ async def run_batched_generate(
         ) -> torch.Tensor:  # noqa: ARG001
             # Log activation device
             logger.info(f"Activations device: {activations.device}")
+
+            if isinstance(model, MLXSteerModel):
+                steer_method_name = (
+                    steer_method.value
+                    if hasattr(steer_method, "value")
+                    else str(steer_method)
+                )
+                return model.apply_mlx_steering(
+                    activations=activations,
+                    hook_name=hook.name,
+                    features=features,
+                    strength_multiplier=strength_multiplier,
+                    steer_method=steer_method_name,
+                    normalize_steering=normalize_steering,
+                )
 
             for i, flag in enumerate(steer_types):
                 if flag == NPSteerType.STEERED:
@@ -225,7 +243,7 @@ async def run_batched_generate(
         )
 
         tokenized = []
-        if isinstance(model, HookedTransformer):
+        if isinstance(model, HookedTransformer | MLXSteerModel):
             tokenized = model.to_tokens(
                 prompt, prepend_bos=model.cfg.tokenizer_prepends_bos, truncate=False
             )[0]
@@ -248,10 +266,12 @@ async def run_batched_generate(
 
             # Generate STEERED and DEFAULT separately
             for flag in [NPSteerType.STEERED, NPSteerType.DEFAULT]:
-                if seed is not None:
+                if seed is not None and isinstance(model, MLXSteerModel):
+                    model.set_seed(seed)
+                elif seed is not None:
                     torch.manual_seed(seed)  # Reset seed for each generation
 
-                if isinstance(model, HookedTransformer):
+                if isinstance(model, HookedTransformer | MLXSteerModel):
                     model.reset_hooks()
                     if flag == NPSteerType.STEERED:
                         editing_hooks = [
@@ -430,12 +450,14 @@ async def run_batched_generate(
                 yield format_sse_message(to_return.to_json())
         else:
             steer_type = steer_types[0]
-            if seed is not None:
+            if seed is not None and isinstance(model, MLXSteerModel):
+                model.set_seed(seed)
+            elif seed is not None:
                 torch.manual_seed(seed)
 
             partial_result_array: list[str] = []
 
-            if isinstance(model, HookedTransformer):
+            if isinstance(model, HookedTransformer | MLXSteerModel):
                 model.reset_hooks()
                 editing_hooks = [
                     (

@@ -41,6 +41,17 @@ export function getLayerNumAsStringFromSource(source: string) {
   return source.split('-')[0];
 }
 
+export function compareSourcesByLayer(leftSourceId: string, rightSourceId: string) {
+  const leftLayer = getLayerNumFromSource(leftSourceId);
+  const rightLayer = getLayerNumFromSource(rightSourceId);
+
+  if (leftLayer !== rightLayer) {
+    return leftLayer - rightLayer;
+  }
+
+  return leftSourceId.localeCompare(rightSourceId, undefined, { numeric: true, sensitivity: 'base' });
+}
+
 export function isCanonicalSource(source: string) {
   return source.indexOf(DELIMITER_BETWEEN_SOURCESET_AND_ADDITIONAL_INFO) === -1;
 }
@@ -68,7 +79,7 @@ export function getSourceSetNameFromSource(source: string) {
 }
 
 export function getFirstLayerForSourceSet(sourceSet: SourceSetWithPartialRelations) {
-  return sourceSet.sources?.sort((a, b) => getLayerNumFromSource(a.id || '') - getLayerNumFromSource(b.id || ''))[0];
+  return sourceSet.sources?.sort((a, b) => compareSourcesByLayer(a.id || '', b.id || ''))[0];
 }
 
 export function getFirstSourceSetForRelease(
@@ -147,7 +158,7 @@ export function getFirstSourceForRelease(
 ) {
   return (
     getFirstSourceSetForRelease(release, visibility, onlyInferenceEnabled, includeNoDashboards)
-      ?.sources?.sort((a, b) => a?.id?.localeCompare(b?.id || '') || 0)
+      ?.sources?.sort((a, b) => compareSourcesByLayer(a?.id || '', b?.id || ''))
       ?.filter((s) => {
         if (includeNoDashboards) {
           return true;
@@ -216,7 +227,7 @@ export function getFirstSourceForModel(
 ) {
   return (
     getFirstSourceSetForModel(model, visibility, onlyInferenceEnabled, includeNoDashboards)
-      ?.sources?.sort((a, b) => a?.id?.localeCompare(b?.id || '') || 0)
+      ?.sources?.sort((a, b) => compareSourcesByLayer(a?.id || '', b?.id || ''))
       ?.filter((s) => {
         if (includeNoDashboards) {
           return true;

@@ -79,6 +79,7 @@ from neuronpedia_inference.endpoints.util.similarity_matrix_pred import (
     router as similarity_matrix_pred_router,
 )
 from neuronpedia_inference.logging import initialize_logging
+from neuronpedia_inference.mlx_runtime import MLXSteerModel
 from neuronpedia_inference.sae_manager import SAEManager  # noqa: F401
 from neuronpedia_inference.shared import (  # noqa: F401
     STR_TO_DTYPE,
@@ -218,10 +219,26 @@ async def initialize(
             max_loaded_saes=args.max_loaded_saes,
             nnsight=args.nnsight,
             chatspace=args.chatspace,
+            mlx=args.mlx,
         )
         Config._instance = config
 
-        if args.nnsight:
+        use_mlx = args.mlx or (
+            replace_tlens_model_id_with_hf_model_id(
+                config.custom_hf_model_id if config.custom_hf_model_id else config.model_id
+            )
+            == "openai/gpt-oss-20b"
+        )
+
+        if use_mlx:
+            logger.info("Loading model with MLX...")
+            model_to_load = (
+                config.custom_hf_model_id
+                if config.custom_hf_model_id
+                else replace_tlens_model_id_with_hf_model_id(config.model_id)
+            )
+            model = MLXSteerModel(model_to_load)
+        elif args.nnsight:
             logger.info("Loading model with nnterp...")
 
             model_to_load = (
@@ -323,6 +340,8 @@ async def initialize(
         if isinstance(model, StandardizedTransformer):
             config.set_num_layers(model.num_layers)
         elif VLLM_AVAILABLE and isinstance(model, VLLMSteerModel):
+            config.set_num_layers(model.layer_count)
+        elif isinstance(model, MLXSteerModel):
             config.set_num_layers(model.layer_count)
         else:
             config.set_num_layers(model.cfg.n_layers)

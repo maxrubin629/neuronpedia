@@ -1,6 +1,5 @@
 import traceback
 
-import torch
 from fastapi import HTTPException
 from neuronpedia_autointerp_client.models.explain_default_post200_response import (
     ExplainDefaultPost200Response,
@@ -8,10 +7,8 @@ from neuronpedia_autointerp_client.models.explain_default_post200_response impor
 from neuronpedia_autointerp_client.models.explain_default_post_request import (
     ExplainDefaultPostRequest,
 )
-from sae_auto_interp.clients import OpenRouter
-from sae_auto_interp.explainers import DefaultExplainer
-from sae_auto_interp.explainers.explainer import ExplainerResult
-from sae_auto_interp.features import Example, Feature, FeatureRecord
+
+from neuronpedia_autointerp.local_mlx import LOCAL_AUTOINTERP_RUNTIME
 
 
 async def explain_default(request: ExplainDefaultPostRequest):
@@ -19,6 +16,20 @@ async def explain_default(request: ExplainDefaultPostRequest):
     Generate an explanation for a given set of activations.
     """
     try:
+        if LOCAL_AUTOINTERP_RUNTIME.supports_local_model(request.model):
+            return ExplainDefaultPost200Response(
+                explanation=LOCAL_AUTOINTERP_RUNTIME.explain_activations(
+                    request.activations,
+                    request.model,
+                )
+            )
+
+        import torch
+        from sae_auto_interp.clients import OpenRouter
+        from sae_auto_interp.explainers import DefaultExplainer
+        from sae_auto_interp.explainers.explainer import ExplainerResult
+        from sae_auto_interp.features import Example, Feature, FeatureRecord
+
         feature = Feature("feature", 0)
         examples = []
         for activation in request.activations:

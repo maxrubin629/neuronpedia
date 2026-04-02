@@ -4,13 +4,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Activation, ExplanationModelType, UserSecretType } from '@prisma/client';
 import OpenAI from 'openai';
-import { AutoInterpModelType, getAnthropicModelId, OPENROUTER_BASE_URL } from '../utils/autointerp';
+import { AutoInterpModelType, getAnthropicModelId, isLocalAutoInterpModel, OPENROUTER_BASE_URL } from '../utils/autointerp';
 import {
   makeAnthropicMessage,
   makeGeminiMessage,
   makeOAIattentionActivation,
   makeOaiMessage,
 } from './autointerp-shared';
+import { callLocalAutointerpChat } from './local-autointerp';
 
 const ATTENTION_SEQUENCE_SEPARATOR = '<|sequence_separator|>';
 
@@ -166,6 +167,26 @@ Activations:`;
   }
   newMessage += `
 Explanation of attention head 5 behavior: this attention head`;
+  if (isLocalAutoInterpModel(explanationModel.name, explanationModelOpenRouterId)) {
+    const messages = [
+      makeOaiMessage('user', firstUserMessage),
+      makeOaiMessage('assistant', firstAssistantMessage),
+      makeOaiMessage('user', secondUserMessage),
+      makeOaiMessage('assistant', secondAssistantMessage),
+      makeOaiMessage('user', thirdUserMessage),
+      makeOaiMessage('assistant', thirdAssistantMessage),
+      makeOaiMessage('user', fourthUserMessage),
+      makeOaiMessage('assistant', fourthAssistantMessage),
+      makeOaiMessage('user', newMessage),
+    ];
+    return callLocalAutointerpChat({
+      model: explanationModelOpenRouterId || explanationModel.name,
+      system: systemMessage,
+      messages,
+      maxTokens: 80,
+      temperature: 1.0,
+    });
+  }
   if (explainerModelType === AutoInterpModelType.OPENAI || explainerKeyType === UserSecretType.OPENROUTER) {
     const openai = new OpenAI({
       baseURL: explainerKeyType === UserSecretType.OPENROUTER ? OPENROUTER_BASE_URL : undefined,

@@ -5,6 +5,7 @@ import { generateScoreRecallAlt } from '@/lib/external/autointerp-scorer-recall-
 import {
   ERROR_RECALL_ALT_FAILED,
   ERROR_REQUIRES_OPENROUTER,
+  isLocalAutoInterpModel,
   requiresOpenRouterForExplanationScoreType,
 } from '@/lib/utils/autointerp';
 import { RequestAuthedUser, withAuthedUser } from '@/lib/with-user';
@@ -130,16 +131,21 @@ export const POST = withAuthedUser(async (request: RequestAuthedUser) => {
       return NextResponse.json({ message: 'Unsupported explanation score model' }, { status: 400 });
     }
     const explanationScoreModelOpenRouterId = explanationScoreModel.openRouterModelId;
+    const useLocalAutoInterp = isLocalAutoInterpModel(
+      explanationScoreModel.name,
+      explanationScoreModelOpenRouterId,
+    );
 
     // enforce using OpenRouter
     const scorerKeyType = UserSecretType.OPENROUTER;
-    let scorerKey = await getAutoInterpKeyToUse(UserSecretType.OPENROUTER, user);
-    if (!scorerKey && requiresOpenRouterForExplanationScoreType(explanationScoreType.name)) {
-      console.log('no openrouter key found and needed it');
-      return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+    let scorerKey = '';
+    if (!useLocalAutoInterp) {
+      scorerKey = (await getAutoInterpKeyToUse(UserSecretType.OPENROUTER, user)) || '';
+      if (!scorerKey && requiresOpenRouterForExplanationScoreType(explanationScoreType.name)) {
+        console.log('no openrouter key found and needed it');
+        return NextResponse.json({ message: ERROR_REQUIRES_OPENROUTER }, { status: 400 });
+      }
     }
-    // silence ts warnings later
-    scorerKey = scorerKey || '';
 
     // if the explanation score type and model already exist for this explanationId, return error
     const existingExplanationScore = await prisma.explanationScore.findFirst({

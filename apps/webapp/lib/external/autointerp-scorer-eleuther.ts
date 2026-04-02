@@ -14,7 +14,8 @@ export const generateScoreEleuther = async (
   user: AuthenticatedUser,
   explainerKey: string,
 ) => {
-  if (!explanationModel.openRouterModelId) {
+  const modelName = explanationModel.openRouterModelId || explanationModel.name;
+  if (!modelName) {
     throw new Error('Explaining using np-auto-interp requires an OpenRouter model id.');
   }
   const bareActivations = activations
@@ -28,8 +29,8 @@ export const generateScoreEleuther = async (
         type: type === 'fuzz' ? 'FUZZ' : 'DETECTION',
         activations: bareActivations,
         explanation: explanation.description || '',
-        model: explanationModel.openRouterModelId,
-        openrouterKey: explainerKey,
+        model: modelName,
+        openrouterKey: explainerKey || '',
       },
     });
 

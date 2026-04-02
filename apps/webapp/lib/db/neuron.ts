@@ -16,6 +16,8 @@ import {
 } from './userCanAccess';
 
 const NEURONS_TO_LOAD_PER_REQUEST = 25;
+const BROWSE_ACTIVATIONS_TO_LOAD_PER_NEURON = 8;
+const BROWSE_EXPLANATIONS_TO_LOAD_PER_NEURON = 1;
 
 // more efficent checking
 export const filterToUserCanAccessNeurons = async (
@@ -457,6 +459,7 @@ export const getNeuronsOffset = async (
     include: {
       sourceSet: true,
       activations: {
+        take: BROWSE_ACTIVATIONS_TO_LOAD_PER_NEURON,
         orderBy: {
           maxValue: 'desc',
         },
@@ -467,14 +470,7 @@ export const getNeuronsOffset = async (
         },
       },
       explanations: {
-        include: {
-          author: {
-            select: {
-              name: true,
-            },
-          },
-          votes: true,
-        },
+        take: BROWSE_EXPLANATIONS_TO_LOAD_PER_NEURON,
         orderBy: [{ scoreV2: 'desc' }, { scoreV1: 'desc' }],
       },
       model: true,

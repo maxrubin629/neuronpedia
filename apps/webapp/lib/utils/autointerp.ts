@@ -2,19 +2,22 @@ import { UserSecretType } from '@prisma/client';
 import { BASE_PATH, Configuration, DefaultApi } from 'neuronpedia-autointerp-client';
 import { AUTOINTERP_SERVER, AUTOINTERP_SERVER_SECRET, IS_DOCKER_COMPOSE, USE_LOCALHOST_AUTOINTERP } from '../env';
 
+export const AUTOINTERP_SERVER_BASE_URL = USE_LOCALHOST_AUTOINTERP
+  ? IS_DOCKER_COMPOSE
+    ? 'http://autointerp:5003'
+    : 'http://127.0.0.1:5003'
+  : AUTOINTERP_SERVER;
+
 export const AUTOINTERP_SERVER_API = new DefaultApi(
   new Configuration({
-    basePath:
-      (USE_LOCALHOST_AUTOINTERP
-        ? IS_DOCKER_COMPOSE
-          ? 'http://autointerp:5003'
-          : 'http://127.0.0.1:5003'
-        : AUTOINTERP_SERVER) + BASE_PATH,
+    basePath: AUTOINTERP_SERVER_BASE_URL + BASE_PATH,
     headers: {
       'X-SECRET-KEY': AUTOINTERP_SERVER_SECRET,
     },
   }),
 );
+
+export const AUTOINTERP_API_BASE_URL = `${AUTOINTERP_SERVER_BASE_URL}${BASE_PATH}`;
 
 export const EXPLANATIONTYPE_HUMAN = 'human';
 
@@ -49,6 +52,11 @@ export const ERROR_NO_AUTOINTERP_KEY = 'No auto-interp key found for user.';
 export const ERROR_REQUIRES_OPENROUTER = 'This autointerp type requires an OpenRouter key.';
 export const ERROR_RECALL_ALT_FAILED =
   'All scoring requests failed. Check that you have enough credits in your API key (Either OpenRouter or others), and that your key has not been revoked.';
+
+export function isLocalAutoInterpModel(...modelIds: Array<string | null | undefined>) {
+  return modelIds.some((modelId) => (modelId || '').toLowerCase().includes('gpt-oss-20b'));
+}
+
 export function getKeyTypeForAutoInterpModelType(modelType: AutoInterpModelType) {
   if (modelType === AutoInterpModelType.OPENAI) {
     return UserSecretType.OPENAI;

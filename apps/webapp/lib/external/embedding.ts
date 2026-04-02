@@ -1,5 +1,5 @@
 import pgvector from 'pgvector';
-import { getOpenAIClient } from '../openai-client';
+import { callLocalAutointerpEmbeddings } from './local-autointerp';
 
 const VALID_EMBEDDING_MODELS = ['text-embedding-3-large'];
 
@@ -11,14 +11,7 @@ export async function getOAIEmbedding(embeddingModel: string, dimensions: number
   if (Array.isArray(text) && text.length === 0) {
     return [];
   }
-  const openAIClient = getOpenAIClient();
-  // TODO: this fails silently when the key is invalid
-  const response = await openAIClient.embeddings.create({
-    input: text,
-    model: embeddingModel,
-    dimensions,
-  });
-  const queryEmbeddingResult = response.data.map((v: any) => v.embedding);
+  const queryEmbeddingResult = await callLocalAutointerpEmbeddings(Array.isArray(text) ? text : [text], dimensions);
   if (queryEmbeddingResult.length === 0) {
     throw new Error('No embedding result found');
   }

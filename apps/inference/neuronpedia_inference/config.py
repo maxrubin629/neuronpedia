@@ -6,6 +6,8 @@ from typing import Any
 import pandas as pd
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
 
+from neuronpedia_inference.mlx_sae import build_mlx_sae_config
+
 logger = logging.getLogger(__name__)
 
 
@@ -40,6 +42,7 @@ class Config:
         steer_special_token_ids: list[int] | None = None,
         nnsight: bool = False,
         chatspace: bool = False,
+        mlx: bool = False,
     ):
         self.model_id = model_id
         self.custom_hf_model_id = custom_hf_model_id
@@ -61,6 +64,7 @@ class Config:
         self.steer_special_token_ids = steer_special_token_ids
         self.nnsight = nnsight
         self.chatspace = chatspace
+        self.mlx = mlx
 
         # Log configuration details after initialization
         logger.info(
@@ -79,6 +83,7 @@ class Config:
             f"  exclude_sae_patterns: {self.exclude_sae_patterns}\n"
             f"  nnsight: {self.nnsight}\n"
             f"  chatspace: {self.chatspace}\n"
+            f"  mlx: {self.mlx}\n"
         )
 
     def set_num_layers(self, num_layers: int) -> None:
@@ -100,6 +105,11 @@ class Config:
             selected_model=(
                 self.custom_hf_model_id if self.custom_hf_model_id else self.model_id
             ),
+        )
+        config_json.extend(
+            build_mlx_sae_config(
+                self.custom_hf_model_id if self.custom_hf_model_id else self.model_id
+            )
         )
         return config_json  # noqa: RET504
 
