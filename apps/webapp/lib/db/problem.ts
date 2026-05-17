@@ -1,7 +1,45 @@
-import { ProblemEdgeType, ProblemNodeApprovalState, ProblemNodeType } from '@prisma/client';
+import { MAX_TITLE_LENGTH } from '@/app/explorer/explorer-shared';
 import { prisma } from '@/lib/db';
-import { MAX_TITLE_LENGTH } from '@/app/problems/problems-shared';
+import { sendProblemNodeLogNotificationEmail } from '@/lib/email/email';
+import { ProblemEdgeType, ProblemNodeApprovalState, ProblemNodeType } from '@prisma/client';
 import { AuthenticatedUser } from '../with-user';
+
+const NOTIFICATION_SKIP_USER_ID = 'cm3qpdtf3000013tco9h0rpen';
+
+async function recordProblemNodeLog(args: {
+  userId: string;
+  problemNodeId: number;
+  action: string;
+  details?: string | null;
+}) {
+  await prisma.problemNodeLog.create({
+    data: {
+      userId: args.userId,
+      problemNodeId: args.problemNodeId,
+      action: args.action,
+      details: args.details ?? null,
+    },
+  });
+
+  try {
+    if (args.userId !== NOTIFICATION_SKIP_USER_ID) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: args.userId },
+        select: { name: true },
+      });
+      const actorName = dbUser?.name ?? 'unknown';
+      // Fire-and-forget so email failures never break the main write path.
+      void sendProblemNodeLogNotificationEmail({
+        actorName,
+        action: args.action,
+        details: args.details ?? null,
+        problemNodeId: args.problemNodeId,
+      });
+    }
+  } catch (error) {
+    console.error('Failed to dispatch ProblemNodeLog notification', error);
+  }
+}
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -55,7 +93,7 @@ function validateNodeData(data: {
     if (data.additionalUrls.length > MAX_ADDITIONAL_URLS) {
       throw new Error(`Maximum ${MAX_ADDITIONAL_URLS} additional URLs allowed`);
     }
-    // eslint-disable-next-line no-restricted-syntax
+
     data.additionalUrls.forEach((url) => {
       if (url.length > MAX_URL_LENGTH) {
         throw new Error(`Each URL must be ${MAX_URL_LENGTH} characters or fewer`);
@@ -69,7 +107,7 @@ function validateNodeData(data: {
     if (data.applicationTags.length > MAX_APPLICATION_TAGS) {
       throw new Error(`Maximum ${MAX_APPLICATION_TAGS} application tags allowed`);
     }
-    // eslint-disable-next-line no-restricted-syntax
+
     data.applicationTags.forEach((tag) => {
       if (tag.length > MAX_TAG_LENGTH) {
         throw new Error(`Each tag must be ${MAX_TAG_LENGTH} characters or fewer`);
@@ -89,7 +127,9 @@ function validateNodeTypes(nodeTypes: unknown): asserts nodeTypes is ProblemNode
 
 function validateEdgeType(type: unknown): asserts type is ProblemEdgeType {
   if (typeof type !== 'string' || !VALID_EDGE_TYPES.has(type)) {
-    throw new Error(`Invalid edge type: ${String(type).slice(0, 50)}. Valid types: ${[...VALID_EDGE_TYPES].join(', ')}`);
+    throw new Error(
+      `Invalid edge type: ${String(type).slice(0, 50)}. Valid types: ${[...VALID_EDGE_TYPES].join(', ')}`,
+    );
   }
 }
 
@@ -97,7 +137,8 @@ const problemNodeInclude = {
   createdBy: { select: { id: true, name: true, image: true } },
   approver: { select: { id: true, name: true, image: true } },
   children: {
-    select: { id: true, title: true, nodeTypes: true, approvalState: true },
+    select: { id: true, title: true, nodeTypes: true, approvalState: true, author: true },
+    where: { approvalState: { not: ProblemNodeApprovalState.REJECTED } },
     orderBy: { title: 'asc' as const },
   },
   parent: {
@@ -106,7 +147,10 @@ const problemNodeInclude = {
 };
 
 async function assertUserCanEditNode(nodeId: number, user: AuthenticatedUser) {
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   if (dbUser.admin || dbUser.isProblemEditor) return;
 
   const node = await prisma.problemNode.findUniqueOrThrow({ where: { id: nodeId } });
@@ -117,9 +161,20 @@ async function assertUserCanEditNode(nodeId: number, user: AuthenticatedUser) {
 
 // ─── Nodes ──────────────────────────────────────────────────────────────────
 
-export async function getProblemNodes(includeUnapproved = false) {
+export async function getProblemNodes(includeUnapproved = false, currentUserId?: string) {
+  const where = includeUnapproved
+    ? { approvalState: { not: ProblemNodeApprovalState.REJECTED } }
+    : currentUserId
+      ? {
+          OR: [
+            { approvalState: ProblemNodeApprovalState.APPROVED },
+            { createdById: currentUserId, approvalState: { not: ProblemNodeApprovalState.REJECTED } },
+          ],
+        }
+      : { approvalState: ProblemNodeApprovalState.APPROVED };
+
   return prisma.problemNode.findMany({
-    where: includeUnapproved ? {} : { approvalState: ProblemNodeApprovalState.APPROVED },
+    where,
     include: problemNodeInclude,
     orderBy: { title: 'asc' },
   });
@@ -170,7 +225,10 @@ export async function createProblemNode(
   validateNodeData(data);
   if (data.nodeTypes) validateNodeTypes(data.nodeTypes);
 
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   const autoApprove = dbUser.admin || dbUser.isProblemEditor;
 
   const node = await prisma.problemNode.create({
@@ -192,13 +250,11 @@ export async function createProblemNode(
     include: problemNodeInclude,
   });
 
-  await prisma.problemNodeLog.create({
-    data: {
-      userId: user.id,
-      problemNodeId: node.id,
-      action: 'CREATED_NODE',
-      details: `Created ${(data.nodeTypes ?? ['topic']).join(', ')} node: ${data.title ?? '(untitled)'}`,
-    },
+  await recordProblemNodeLog({
+    userId: user.id,
+    problemNodeId: node.id,
+    action: 'CREATED_NODE',
+    details: `Created ${(data.nodeTypes ?? ['topic']).join(', ')} node: ${data.title ?? '(untitled)'}`,
   });
 
   return node;
@@ -229,13 +285,11 @@ export async function updateProblemNode(
     include: problemNodeInclude,
   });
 
-  await prisma.problemNodeLog.create({
-    data: {
-      userId: user.id,
-      problemNodeId: node.id,
-      action: 'UPDATED_NODE',
-      details: `Updated node: ${node.title ?? '(untitled)'}`,
-    },
+  await recordProblemNodeLog({
+    userId: user.id,
+    problemNodeId: node.id,
+    action: 'UPDATED_NODE',
+    details: `Updated node: ${node.title ?? '(untitled)'}`,
   });
 
   return node;
@@ -244,13 +298,11 @@ export async function updateProblemNode(
 export async function deleteProblemNode(id: number, user: AuthenticatedUser) {
   await assertUserCanEditNode(id, user);
 
-  await prisma.problemNodeLog.create({
-    data: {
-      userId: user.id,
-      problemNodeId: id,
-      action: 'DELETED_NODE',
-      details: `Deleted node ${id}`,
-    },
+  await recordProblemNodeLog({
+    userId: user.id,
+    problemNodeId: id,
+    action: 'DELETED_NODE',
+    details: `Deleted node ${id}`,
   });
 
   return prisma.problemNode.delete({ where: { id } });
@@ -259,7 +311,10 @@ export async function deleteProblemNode(id: number, user: AuthenticatedUser) {
 // ─── Approval ───────────────────────────────────────────────────────────────
 
 export async function approveProblemNode(id: number, approved: boolean, user: AuthenticatedUser) {
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   if (!dbUser.admin && !dbUser.isProblemEditor) {
     throw new Error('You do not have permission to approve/reject nodes');
   }
@@ -273,13 +328,11 @@ export async function approveProblemNode(id: number, approved: boolean, user: Au
     include: problemNodeInclude,
   });
 
-  await prisma.problemNodeLog.create({
-    data: {
-      userId: user.id,
-      problemNodeId: node.id,
-      action: approved ? 'APPROVED_NODE' : 'REJECTED_NODE',
-      details: `${approved ? 'Approved' : 'Rejected'} node: ${node.title ?? '(untitled)'}`,
-    },
+  await recordProblemNodeLog({
+    userId: user.id,
+    problemNodeId: node.id,
+    action: approved ? 'APPROVED_NODE' : 'REJECTED_NODE',
+    details: `${approved ? 'Approved' : 'Rejected'} node: ${node.title ?? '(untitled)'}`,
   });
 
   return node;
@@ -297,7 +350,10 @@ export async function createProblemEdge(
 ) {
   validateEdgeType(data.type);
 
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   const autoApprove = dbUser.admin || dbUser.isProblemEditor;
 
   return prisma.problemEdge.create({
@@ -316,7 +372,10 @@ export async function createProblemEdge(
 
 export async function deleteProblemEdge(id: string, user: AuthenticatedUser) {
   const edge = await prisma.problemEdge.findUniqueOrThrow({ where: { id } });
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   if (!dbUser.admin && !dbUser.isProblemEditor && edge.createdById !== user.id) {
     throw new Error('You do not have permission to delete this edge');
   }
@@ -345,13 +404,11 @@ export async function createProblemComment(
     },
   });
 
-  await prisma.problemNodeLog.create({
-    data: {
-      userId: user.id,
-      problemNodeId: data.problemNodeId,
-      action: 'COMMENT_ADDED',
-      details: `Added comment on node ${data.problemNodeId}`,
-    },
+  await recordProblemNodeLog({
+    userId: user.id,
+    problemNodeId: data.problemNodeId,
+    action: 'COMMENT_ADDED',
+    details: `Added comment on node ${data.problemNodeId}`,
   });
 
   return comment;
@@ -359,7 +416,10 @@ export async function createProblemComment(
 
 export async function deleteProblemComment(id: string, user: AuthenticatedUser) {
   const comment = await prisma.problemNodeComment.findUniqueOrThrow({ where: { id } });
-  const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { admin: true, isProblemEditor: true } });
+  const dbUser = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { admin: true, isProblemEditor: true },
+  });
   if (!dbUser.admin && !dbUser.isProblemEditor && comment.userId !== user.id) {
     throw new Error('You do not have permission to delete this comment');
   }
@@ -372,6 +432,21 @@ export async function getProblemLogs(limit = 50) {
   return prisma.problemNodeLog.findMany({
     include: {
       user: { select: { id: true, name: true, image: true } },
+      problemNode: { select: { id: true, title: true, nodeTypes: true } },
+    },
+    orderBy: { timestamp: 'desc' },
+    take: limit,
+  });
+}
+
+export async function getRecentProblemCreations(limit = 10) {
+  return prisma.problemNodeLog.findMany({
+    where: {
+      action: 'CREATED_NODE',
+      problemNode: { approvalState: ProblemNodeApprovalState.APPROVED },
+    },
+    include: {
+      user: { select: { id: true, name: true } },
       problemNode: { select: { id: true, title: true, nodeTypes: true } },
     },
     orderBy: { timestamp: 'desc' },

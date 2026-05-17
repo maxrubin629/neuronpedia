@@ -1,5 +1,3 @@
-/* eslint-disable no-param-reassign */
-
 import { useGraphContext } from '@/components/provider/graph-provider';
 import { useGraphStateContext } from '@/components/provider/graph-state-provider';
 import { useScreenSize } from '@/lib/hooks/use-screen-size';
@@ -184,10 +182,9 @@ export default function LinkGraph() {
     if (!closestPoint.pos) return null;
     let closestDistance = distance(mouseX, mouseY, closestPoint.pos[0], closestPoint.pos[1]);
 
-    // eslint-disable-next-line
     for (let i = 1; i < points.length; i++) {
       const point = points[i];
-      // eslint-disable-next-line
+
       if (!point.pos) continue;
       const dist = distance(mouseX, mouseY, point.pos[0], point.pos[1]);
       if (dist < closestDistance) {
@@ -220,7 +217,7 @@ export default function LinkGraph() {
         return;
       }
       // Get the hovered node
-      const node: CLTGraphNode | undefined = data.nodes.find((n) => n.featureId === hoveredId);
+      const node: CLTGraphNode | undefined = data.nodes.find((n) => n.nodeId === hoveredId);
 
       // If we couldn't find a node, clear all tmpHoveredLink values
       if (!node) {
@@ -389,7 +386,7 @@ export default function LinkGraph() {
 
       // Update hover circle visibility
       hoverSel.style('display', (d: any) => {
-        if (d.featureId === hoveredId) {
+        if (d.nodeId === hoveredId) {
           return '';
         }
         return 'none';
@@ -715,7 +712,7 @@ export default function LinkGraph() {
     const data = selectedGraph as CLTGraphExtended;
     let nodes = filterNodes(data, data.nodes, selectedGraph, visState, clickedIdRef.current);
     if (clientCheckClaudeMode()) {
-      nodes = nodes.filter((d) => d.feature_type !== 'mlp reconstruction error');
+      nodes = nodes.filter((d) => d.feature_type !== 'mlp reconstruction error' && d.feature_type !== 'lorsa error');
     }
 
     // Set up the base SVG container
@@ -742,7 +739,7 @@ export default function LinkGraph() {
     const svgBot = bottomContainer.append('g').attr('class', 'svg-bot');
 
     // Create canvas elements for different link layers
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     canvasRefs.current.forEach((ref, i) => {
       const canvasId = `canvas-layer-${i}`;
 
@@ -820,7 +817,7 @@ export default function LinkGraph() {
 
     // Generate context counts
     const maxCtxIdx = d3.max(nonUndefinedNodes, (d) => d.ctx_idx as number) || 0;
-    // eslint-disable-next-line
+
     for (let ctxIdx = 0; ctxIdx <= maxCtxIdx; ctxIdx++) {
       let maxCount = 1;
       if (ctxIdx >= earliestCtxWithNodes) {
@@ -909,7 +906,7 @@ export default function LinkGraph() {
     ctxCounts.forEach((d, i) => {
       if (i < ctxCounts.length) {
         const colWidth = c.x(d.ctx_idx + 1) - c.x(ctxCounts[i].ctx_idx);
-        // eslint-disable-next-line
+
         d.width = colWidth;
       }
     });
@@ -920,7 +917,7 @@ export default function LinkGraph() {
     // Find the tightest spacing between nodes and use for all ctx (but don't go below 20)
     ctxCounts.forEach((d) => {
       const availableWidth = (d.width || 0) - padR;
-      // eslint-disable-next-line
+
       d.minS = availableWidth / d.maxCount;
     });
 
@@ -943,7 +940,7 @@ export default function LinkGraph() {
         } else {
           d.xOffset = ctxWidth - (padR / 2 + i * s);
         }
-        // eslint-disable-next-line
+
         d.yOffset = 0;
       });
     });
@@ -962,7 +959,6 @@ export default function LinkGraph() {
       const yBand = c.y(effectiveStreamIdx);
       if (yBand === undefined) return;
 
-      // eslint-disable-next-line
       d.pos = [xPos, yBand + c.y.bandwidth() / 2 + (d.yOffset || 0)];
     });
 
@@ -989,7 +985,9 @@ export default function LinkGraph() {
         return `translate(${pos[0]},${pos[1]})`;
       })
       .text((d) => featureTypeToText(d.feature_type))
-      .attr('opacity', (d) => (d.feature_type === 'mlp reconstruction error' ? 0.35 : 1))
+      .attr('opacity', (d) =>
+        d.feature_type === 'mlp reconstruction error' || d.feature_type === 'lorsa error' ? 0.35 : 1,
+      )
       .attr('font-family', 'Arial')
       .attr('font-size', (d) => featureTypeToTextSize(isMobile, d.feature_type)) // weird safari mobile bug where it renders the diamond too large
       .attr('fill', (d) => d.nodeColor || '#000')
@@ -1010,7 +1008,7 @@ export default function LinkGraph() {
         return `translate(${pos[0]},${pos[1]})`;
       })
       .attr('r', 6)
-      .attr('cy', 0.5)
+      .attr('cy', (d) => (d.feature_type === 'lorsa' ? 1 : 0.5))
       .attr('stroke', '#f0f')
       .attr('stroke-width', 2)
       .attr('stroke-dasharray', '2 2')
@@ -1111,7 +1109,7 @@ export default function LinkGraph() {
           clearClickedState(onClickedChange);
         } else {
           // Handle clicking on a node
-          // eslint-disable-next-line
+
           if (event.metaKey || event.ctrlKey) {
             // Toggle pinned state with meta/ctrl key
             const newPinnedIds = togglePin(closestNode.nodeId || '');
@@ -1286,7 +1284,7 @@ export default function LinkGraph() {
             }),
         }}
       >
-      {/* <div className="mb-3 mt-2 flex w-full flex-row items-center justify-start gap-x-2">
+        {/* <div className="mb-3 mt-2 flex w-full flex-row items-center justify-start gap-x-2">
         <div className="text-sm font-bold text-slate-600">Link Graph</div>
         <CustomTooltip wide trigger={<QuestionMarkCircledIcon className="h-4 w-4 text-slate-500" />}>
           <div className="flex flex-col">
@@ -1295,54 +1293,54 @@ export default function LinkGraph() {
         </CustomTooltip>
       </div> */}
 
-      <GraphControls
-        selectedGraph={selectedGraph}
-        visState={visState}
-        updateVisStateField={updateVisStateField}
-        allowScroll={allowScroll}
-        setAllowScroll={setAllowScroll}
-        shouldDoHorizontalScroll={shouldDoHorizontalScroll}
-        isExpanded={isExpanded}
-        setIsExpanded={setIsExpanded}
-      />
-      <div className="tooltip tooltip-hidden" />
-      <svg
-        className="absolute top-0 z-0 h-full"
-        style={{
-          ...(shouldDoHorizontalScroll
-            ? {
-                overflowX: 'scroll',
-                width: `${svgWidth}%`,
-              }
-            : { width: '100%', height: 'calc(100% - 6px)' }),
-        }}
-        ref={bottomRef}
-      />
-      <svg
-        className="absolute top-0 z-0 h-full"
-        style={{
-          ...(shouldDoHorizontalScroll
-            ? {
-                overflowX: 'scroll',
-                width: `${svgWidth}%`,
-              }
-            : { width: '100%', height: 'calc(100% - 6px)' }),
-        }}
-        ref={middleRef}
-      />
-      <svg
-        className="absolute top-0 z-0 h-full"
-        style={{
-          ...(shouldDoHorizontalScroll
-            ? {
-                overflowX: 'scroll',
-                width: `${svgWidth}%`,
-              }
-            : { width: '100%', height: 'calc(100% - 6px)' }),
-        }}
-        ref={svgRef}
-      />
-    </div>
+        <GraphControls
+          selectedGraph={selectedGraph}
+          visState={visState}
+          updateVisStateField={updateVisStateField}
+          allowScroll={allowScroll}
+          setAllowScroll={setAllowScroll}
+          shouldDoHorizontalScroll={shouldDoHorizontalScroll}
+          isExpanded={isExpanded}
+          setIsExpanded={setIsExpanded}
+        />
+        <div className="tooltip tooltip-hidden" />
+        <svg
+          className="absolute top-0 z-0 h-full"
+          style={{
+            ...(shouldDoHorizontalScroll
+              ? {
+                  overflowX: 'scroll',
+                  width: `${svgWidth}%`,
+                }
+              : { width: '100%', height: 'calc(100% - 6px)' }),
+          }}
+          ref={bottomRef}
+        />
+        <svg
+          className="absolute top-0 z-0 h-full"
+          style={{
+            ...(shouldDoHorizontalScroll
+              ? {
+                  overflowX: 'scroll',
+                  width: `${svgWidth}%`,
+                }
+              : { width: '100%', height: 'calc(100% - 6px)' }),
+          }}
+          ref={middleRef}
+        />
+        <svg
+          className="absolute top-0 z-0 h-full"
+          style={{
+            ...(shouldDoHorizontalScroll
+              ? {
+                  overflowX: 'scroll',
+                  width: `${svgWidth}%`,
+                }
+              : { width: '100%', height: 'calc(100% - 6px)' }),
+          }}
+          ref={svgRef}
+        />
+      </div>
     </>
   );
 }

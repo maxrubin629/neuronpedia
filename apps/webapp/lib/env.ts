@@ -1,16 +1,7 @@
-import { config } from 'dotenv';
 import { z } from 'zod';
 
-// If it's not undefined, then it's a one click deploy. It doesn't matter what the value itself is.
-// Also, if it's one-click-deploy on Vercel, we always use the demo environment variables.
 export const SITE_NAME_VERCEL_DEPLOY = process.env.NEXT_PUBLIC_SITE_NAME_VERCEL_DEPLOY;
 export const IS_ONE_CLICK_VERCEL_DEPLOY = SITE_NAME_VERCEL_DEPLOY !== undefined;
-if (SITE_NAME_VERCEL_DEPLOY) {
-  // @ts-ignore
-  if (typeof EdgeRuntime !== 'string') {
-    config({ path: '.env.demo', override: true });
-  }
-}
 
 // Domain of your main site
 export const NEXT_PUBLIC_URL = process.env.NEXT_PUBLIC_URL || '';
@@ -79,6 +70,7 @@ export const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 export const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || '';
 export const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
+export const HF_TOKEN = process.env.HF_TOKEN || '';
 
 // These keys are used to use OpenAI embedding via OpenAI, Azure, or OpenRouter. By default we use OpenAI directly and the AZURE fields can be kept blank.
 export const AZURE_OPENAI_API_KEY = process.env.AZURE_OPENAI_API_KEY || '';
@@ -121,6 +113,14 @@ export const GRAPH_SERVER_SECRET = process.env.GRAPH_SERVER_SECRET || '';
 export const USE_LOCALHOST_SPARSITY = process.env.USE_LOCALHOST_SPARSITY === 'true';
 export const SPARSITY_SERVER = process.env.SPARSITY_SERVER || 'http://localhost:5005';
 export const SPARSITY_SERVER_SECRET = process.env.SPARSITY_SERVER_SECRET || '';
+
+// NLA Server
+export const USE_LOCALHOST_NLA = process.env.USE_LOCALHOST_NLA === 'true';
+export const NLA_SERVER_SECRET = process.env.NLA_SERVER_SECRET || '';
+
+// Activations Server
+export const ACTIVATIONS_SERVER = process.env.ACTIVATIONS_SERVER || 'http://localhost:5010';
+export const ACTIVATIONS_SERVER_SECRET = process.env.ACTIVATIONS_SERVER_SECRET || '';
 
 // Runpod Graph
 // export const USE_RUNPOD_GRAPH = process.env.USE_RUNPOD_GRAPH === 'true';

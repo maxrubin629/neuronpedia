@@ -64,6 +64,7 @@ export type CLTGraphInnerMetadata = {
   feature_details?: {
     feature_json_base_url?: string;
     neuronpedia_source_set?: string;
+    neuronpedia_lorsa_source_set?: string;
   };
   info?: {
     description?: string;
@@ -194,6 +195,13 @@ export type CLTGraphNode = {
   tmpHoveredLink?: CLTGraphLink;
   tmpHoveredSourceLink?: CLTGraphLink;
   tmpHoveredTargetLink?: CLTGraphLink;
+
+  // QK tracing results (only present on lorsa feature nodes)
+  qk_tracing_results?: {
+    pair_wise_contributors: [string, string, number][];
+    top_q_marginal_contributors: [string, number][];
+    top_k_marginal_contributors: [string, number][];
+  };
 };
 
 export type CLTGraphLink = {
@@ -223,6 +231,13 @@ export type CLTGraph = {
   qParams: CLTGraphQParams;
   nodes: CLTGraphNode[];
   links: CLTGraphLink[];
+
+  // Side-channel descriptors for QK tracing contributors that were pruned out
+  // of `nodes` / `links`. Keyed by `node_id`. These nodes do NOT appear in the
+  // link graph; they exist only so the node connections panel can render a
+  // label (feature_type, layer, clerp, ...) for ids referenced by
+  // `qk_tracing_results`.
+  qk_only_nodes?: Record<string, CLTGraphNode>;
 };
 
 export enum FilterGraphType {

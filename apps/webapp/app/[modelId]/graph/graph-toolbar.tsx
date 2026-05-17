@@ -10,6 +10,7 @@ import { useGlobalContext } from '@/components/provider/global-provider';
 import { useGraphModalContext } from '@/components/provider/graph-modal-provider';
 import { useGraphContext } from '@/components/provider/graph-provider';
 import { Button } from '@/components/shadcn/button';
+import { useRouter } from '@bprogress/next';
 import * as Select from '@radix-ui/react-select';
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
 import {
@@ -24,7 +25,6 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next-nprogress-bar';
 import { useSearchParams } from 'next/navigation';
 import { Fragment, useState } from 'react';
 import GraphInfoModal from './graph-info-modal';
@@ -250,7 +250,7 @@ export default function GraphToolbar() {
                     e.stopPropagation();
                   }
                 }}
-                className="inline-flex h-12 w-32 max-w-32 items-center justify-between rounded border border-slate-300 bg-white px-4 py-2 pr-2 text-sm leading-none focus:outline-none focus:ring-0 sm:w-[240px] sm:max-w-[240px]"
+                className="inline-flex h-12 w-32 max-w-32 items-center justify-between rounded border border-slate-300 bg-white px-4 py-2 pr-2 text-sm leading-none focus:outline-none focus:ring-0 sm:w-[260px] sm:max-w-[260px]"
               >
                 <Select.Value>
                   <div className="flex flex-col items-start justify-start gap-y-0.5 text-left">

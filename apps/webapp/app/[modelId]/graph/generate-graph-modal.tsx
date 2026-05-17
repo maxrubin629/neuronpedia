@@ -14,22 +14,39 @@ import {
   GRAPH_DESIREDLOGITPROB_MAX,
   GRAPH_DESIREDLOGITPROB_MIN,
   GRAPH_EDGETHRESHOLD_DEFAULT,
+  GRAPH_EDGETHRESHOLD_DEFAULT_LORSA,
   GRAPH_EDGETHRESHOLD_MAX,
+  GRAPH_EDGETHRESHOLD_MAX_LORSA,
   GRAPH_EDGETHRESHOLD_MIN,
+  GRAPH_EDGETHRESHOLD_MIN_LORSA,
   GRAPH_GENERATION_ENABLED_MODELS,
   GRAPH_MAX_PROMPT_LENGTH_CHARS,
   GRAPH_MAX_TOKENS,
   GRAPH_MAXFEATURENODES_DEFAULT,
+  GRAPH_MAXFEATURENODES_DEFAULT_LORSA,
   GRAPH_MAXFEATURENODES_MAX,
+  GRAPH_MAXFEATURENODES_MAX_LORSA,
   GRAPH_MAXFEATURENODES_MIN,
+  GRAPH_MAXFEATURENODES_MIN_LORSA,
   GRAPH_MAXNLOGITS_DEFAULT,
   GRAPH_MAXNLOGITS_MAX,
   GRAPH_MAXNLOGITS_MIN,
   GRAPH_NODETHRESHOLD_DEFAULT,
+  GRAPH_NODETHRESHOLD_DEFAULT_LORSA,
   GRAPH_NODETHRESHOLD_MAX,
+  GRAPH_NODETHRESHOLD_MAX_LORSA,
   GRAPH_NODETHRESHOLD_MIN,
+  GRAPH_NODETHRESHOLD_MIN_LORSA,
+  GRAPH_QKTOPFRACTION_DEFAULT,
+  GRAPH_QKTOPFRACTION_MAX,
+  GRAPH_QKTOPFRACTION_MIN,
+  GRAPH_QKTOPK_DEFAULT,
+  GRAPH_QKTOPK_MAX,
+  GRAPH_QKTOPK_MIN,
   graphGenerateSchemaClient,
   GraphTokenizeResponse,
+  LORSA_MAX_TOKENS,
+  LORSA_MODELS,
   RUNPOD_BUSY_ERROR,
 } from '@/lib/utils/graph';
 import * as RadixSelect from '@radix-ui/react-select';
@@ -51,6 +68,29 @@ const isBoringToken = (token: string) => {
   return BORING_TOKENS.includes(trimmedToken) || BORING_SYMBOLS.includes(trimmedToken);
 };
 
+const isLorsa = (modelId: string) => LORSA_MODELS.includes(modelId);
+
+const getNodeThresholdMin = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_NODETHRESHOLD_MIN_LORSA : GRAPH_NODETHRESHOLD_MIN;
+const getNodeThresholdMax = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_NODETHRESHOLD_MAX_LORSA : GRAPH_NODETHRESHOLD_MAX;
+const getNodeThresholdDefault = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_NODETHRESHOLD_DEFAULT_LORSA : GRAPH_NODETHRESHOLD_DEFAULT;
+
+const getEdgeThresholdMin = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_EDGETHRESHOLD_MIN_LORSA : GRAPH_EDGETHRESHOLD_MIN;
+const getEdgeThresholdMax = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_EDGETHRESHOLD_MAX_LORSA : GRAPH_EDGETHRESHOLD_MAX;
+const getEdgeThresholdDefault = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_EDGETHRESHOLD_DEFAULT_LORSA : GRAPH_EDGETHRESHOLD_DEFAULT;
+
+const getMaxFeatureNodesMin = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_MAXFEATURENODES_MIN_LORSA : GRAPH_MAXFEATURENODES_MIN;
+const getMaxFeatureNodesMax = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_MAXFEATURENODES_MAX_LORSA : GRAPH_MAXFEATURENODES_MAX;
+const getMaxFeatureNodesDefault = (modelId: string) =>
+  isLorsa(modelId) ? GRAPH_MAXFEATURENODES_DEFAULT_LORSA : GRAPH_MAXFEATURENODES_DEFAULT;
+
 interface FormValues {
   prompt: string;
   modelId: string;
@@ -59,6 +99,8 @@ interface FormValues {
   nodeThreshold: number;
   edgeThreshold: number;
   maxFeatureNodes: number;
+  qkTopFraction: number;
+  qkTopk: number;
   sourceSetName: string;
   slug: string;
 }
@@ -85,7 +127,6 @@ const FormikValuesObserver: React.FC<{
     maxNLogits: number,
     desiredLogitProb: number,
   ) => void;
-  // eslint-disable-next-line
 }> = ({ prompt, modelId, sourceSetName, maxNLogits, desiredLogitProb, debouncedTokenize }) => {
   useEffect(() => {
     debouncedTokenize(modelId, prompt, sourceSetName, maxNLogits, desiredLogitProb);
@@ -96,7 +137,6 @@ const FormikValuesObserver: React.FC<{
 
 // Helper function to format seconds into "X min, Y sec"
 const formatCountdown = (totalSeconds: number): string => {
-  // eslint-disable-next-line
   if (totalSeconds < 0) totalSeconds = 0;
   const m = Math.floor(totalSeconds / 60);
   const s = Math.round(totalSeconds % 60);
@@ -125,6 +165,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
   const [countdownTime, setCountdownTime] = useState<number | null>(null);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   const [chatPrompts, setChatPrompts] = useState<ChatMessage[]>([]);
+  const [tokenizeError, setTokenizeError] = useState<string | null>(null);
 
   const session = useSession();
   const { setSignInModalOpen, getHasGraphsSourceSetsForModelId } = useGlobalContext();
@@ -142,15 +183,18 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
     sourceSetName: selectedSourceSetName || '',
     maxNLogits: GRAPH_MAXNLOGITS_DEFAULT,
     desiredLogitProb: GRAPH_DESIREDLOGITPROB_DEFAULT,
-    nodeThreshold: GRAPH_NODETHRESHOLD_DEFAULT,
-    edgeThreshold: GRAPH_EDGETHRESHOLD_DEFAULT,
-    maxFeatureNodes: GRAPH_MAXFEATURENODES_DEFAULT,
+    nodeThreshold: getNodeThresholdDefault(selectedModelId),
+    edgeThreshold: getEdgeThresholdDefault(selectedModelId),
+    maxFeatureNodes: getMaxFeatureNodesDefault(selectedModelId),
+    qkTopFraction: GRAPH_QKTOPFRACTION_DEFAULT,
+    qkTopk: GRAPH_QKTOPK_DEFAULT,
     slug: '',
   };
 
   // these are used for custom UI elements for instruct models
   const GRAPH_INSTRUCT_QWEN = ['qwen3-4b'];
   const GRAPH_INSTRUCT_GEMMA_3 = ['gemma-3-4b-it'];
+  const SLOWER_MODELS = ['gemma-3-4b-it', 'qwen3-1.7b'];
 
   const convertPromptToChatPromptsQwen = (prompt: string): ChatMessage[] => {
     const prompts: ChatMessage[] = [];
@@ -165,7 +209,6 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
       // Find the role and content
       const lines = part.split('\n');
       if (lines.length < 2) {
-        // eslint-disable-next-line no-continue
         continue;
       }
 
@@ -210,7 +253,6 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
       // Find the role and content
       const lines = part.split('\n');
       if (lines.length < 2) {
-        // eslint-disable-next-line no-continue
         continue;
       }
 
@@ -273,22 +315,13 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
         if (!prompt.trim() || !modelId) {
           setGraphTokenizeResponse(null);
           setEstimatedTime(null);
+          setTokenizeError(null);
           setIsTokenizing(false);
           return;
         }
         try {
           setIsTokenizing(true);
-          console.log(`tokenizing: ${prompt}`);
-          console.log(
-            'request: ',
-            JSON.stringify({
-              modelId,
-              prompt,
-              sourceSetName,
-              maxNLogits,
-              desiredLogitProb,
-            }),
-          );
+          setTokenizeError(null);
           const response = await fetch('/api/graph/tokenize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -301,10 +334,18 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
             }),
           });
           if (!response.ok) {
-            console.log('response not ok');
-            const errorData = await response.json();
-            console.log('errorData: ', errorData);
-            throw new Error(errorData.message || 'Failed to tokenize prompt');
+            let errorMessage = `Tokenization failed (HTTP ${response.status})`;
+            try {
+              const errorData = await response.json();
+              errorMessage = errorData.message || errorData.error || errorMessage;
+              if (errorData.details) {
+                errorMessage += `: ${Array.isArray(errorData.details) ? errorData.details.join(', ') : errorData.details}`;
+              }
+            } catch {
+              const text = await response.text().catch(() => '');
+              if (text) errorMessage += `: ${text.slice(0, 200)}`;
+            }
+            throw new Error(errorMessage);
           }
           if (prompt.endsWith(' ')) {
             setEndsWithSpace(true);
@@ -315,7 +356,11 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
           setGraphTokenizeResponse(data);
           if (data.input_tokens) {
             setEstimatedTime(
-              getEstimatedTimeFromNumTokens(data.input_tokens.length, GRAPH_INSTRUCT_GEMMA_3.includes(modelId)),
+              getEstimatedTimeFromNumTokens(
+                data.input_tokens.length,
+                SLOWER_MODELS.includes(modelId),
+                LORSA_MODELS.includes(modelId),
+              ),
             );
           } else {
             setEstimatedTime(null);
@@ -324,6 +369,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
           console.error('Tokenization error:', e);
           setGraphTokenizeResponse(null);
           setEstimatedTime(null);
+          setTokenizeError(e instanceof Error ? e.message : 'An unknown error occurred during tokenization.');
         } finally {
           setIsTokenizing(false);
         }
@@ -438,6 +484,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
         setChatPrompts([]);
         setEstimatedTime(null);
         setError(null);
+        setTokenizeError(null);
         if (formikRef.current) {
           formikRef.current.resetForm();
         }
@@ -445,6 +492,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
     } else if (generationResult) {
       setGenerationResult(null);
       setError(null);
+      setTokenizeError(null);
       if (formikRef.current) {
         formikRef.current.resetForm();
       }
@@ -576,6 +624,9 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                               value={values.modelId}
                               onValueChange={(value: string) => {
                                 setFieldValue('modelId', value);
+                                setFieldValue('nodeThreshold', getNodeThresholdDefault(value));
+                                setFieldValue('edgeThreshold', getEdgeThresholdDefault(value));
+                                setFieldValue('maxFeatureNodes', getMaxFeatureNodesDefault(value));
                                 setTimeout(() => {
                                   setFieldValue('sourceSetName', getHasGraphsSourceSetsForModelId(value)[0].name);
                                 }, 100);
@@ -637,7 +688,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                             >
                               <RadixSelect.Trigger
                                 id="sourceSetName"
-                                className="mt-1 flex w-full items-center justify-between rounded-md border border-slate-300 px-2 py-2 text-[11px] text-slate-500 placeholder-slate-400 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="mt-1 flex w-full items-center justify-between rounded-md border border-slate-300 px-2 py-2 text-[10px] text-slate-500 placeholder-slate-400 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 <RadixSelect.Value
                                   placeholder={<span className="text-red-500">Select a source set</span>}
@@ -817,16 +868,16 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                                     onBlur={handleBlur}
                                     disabled={isGenerating}
                                     className="h-6 w-12 border-slate-300 px-0 text-center text-slate-600 md:text-[11px]"
-                                    min={GRAPH_MAXFEATURENODES_MIN}
-                                    max={GRAPH_MAXFEATURENODES_MAX}
+                                    min={getMaxFeatureNodesMin(values.modelId)}
+                                    max={getMaxFeatureNodesMax(values.modelId)}
                                     step={1}
                                   />
                                   <RadixSlider.Root
                                     name="maxFeatureNodes"
                                     value={[values.maxFeatureNodes]}
                                     onValueChange={(newVal: number[]) => setFieldValue('maxFeatureNodes', newVal[0])}
-                                    min={GRAPH_MAXFEATURENODES_MIN}
-                                    max={GRAPH_MAXFEATURENODES_MAX}
+                                    min={getMaxFeatureNodesMin(values.modelId)}
+                                    max={getMaxFeatureNodesMax(values.modelId)}
                                     disabled={isGenerating}
                                     step={500}
                                     className="relative flex h-4 w-full flex-1 touch-none select-none items-center"
@@ -868,16 +919,16 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                                     onBlur={handleBlur}
                                     disabled={isGenerating}
                                     className="h-6 w-12 border-slate-300 px-0 text-center text-slate-600 md:text-[11px]"
-                                    min={GRAPH_NODETHRESHOLD_MIN}
-                                    max={GRAPH_NODETHRESHOLD_MAX}
+                                    min={getNodeThresholdMin(values.modelId)}
+                                    max={getNodeThresholdMax(values.modelId)}
                                     step={0.01}
                                   />
                                   <RadixSlider.Root
                                     name="nodeThreshold"
                                     value={[values.nodeThreshold]}
                                     onValueChange={(newVal: number[]) => setFieldValue('nodeThreshold', newVal[0])}
-                                    min={GRAPH_NODETHRESHOLD_MIN}
-                                    max={GRAPH_NODETHRESHOLD_MAX}
+                                    min={getNodeThresholdMin(values.modelId)}
+                                    max={getNodeThresholdMax(values.modelId)}
                                     disabled={isGenerating}
                                     step={0.01}
                                     className="relative flex h-4 w-full flex-1 touch-none select-none items-center"
@@ -909,16 +960,16 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                                     onBlur={handleBlur}
                                     disabled={isGenerating}
                                     className="h-6 w-12 border-slate-300 px-0 text-center text-slate-600 md:text-[11px]"
-                                    min={GRAPH_EDGETHRESHOLD_MIN}
-                                    max={GRAPH_EDGETHRESHOLD_MAX}
+                                    min={getEdgeThresholdMin(values.modelId)}
+                                    max={getEdgeThresholdMax(values.modelId)}
                                     step={0.01}
                                   />
                                   <RadixSlider.Root
                                     name="edgeThreshold"
                                     value={[values.edgeThreshold]}
                                     onValueChange={(newVal: number[]) => setFieldValue('edgeThreshold', newVal[0])}
-                                    min={GRAPH_EDGETHRESHOLD_MIN}
-                                    max={GRAPH_EDGETHRESHOLD_MAX}
+                                    min={getEdgeThresholdMin(values.modelId)}
+                                    max={getEdgeThresholdMax(values.modelId)}
                                     disabled={isGenerating}
                                     step={0.01}
                                     className="relative flex h-4 w-full flex-1 touch-none select-none items-center"
@@ -935,6 +986,96 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                               </div>
                             </div>
                           </div>
+
+                          {/* QK Tracing Settings Group (Lorsa models only) */}
+                          {LORSA_MODELS.includes(values.modelId) && (
+                            <div className="space-y-0 pb-3 pt-0">
+                              <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                  <Label
+                                    htmlFor="qkTopFraction"
+                                    className="h-6 w-12 border-slate-300 px-0 text-left text-slate-500 md:text-[11px]"
+                                  >
+                                    QK Top Fraction
+                                  </Label>
+                                  <div className="mt-0.5 flex items-center space-x-2">
+                                    <Input
+                                      id="qkTopFraction"
+                                      name="qkTopFraction"
+                                      type="number"
+                                      value={values.qkTopFraction}
+                                      onChange={handleChange}
+                                      onBlur={handleBlur}
+                                      disabled={isGenerating}
+                                      className="h-6 w-12 border-slate-300 px-0 text-center text-slate-600 md:text-[11px]"
+                                      min={GRAPH_QKTOPFRACTION_MIN}
+                                      max={GRAPH_QKTOPFRACTION_MAX}
+                                      step={0.05}
+                                    />
+                                    <RadixSlider.Root
+                                      name="qkTopFraction"
+                                      value={[values.qkTopFraction]}
+                                      onValueChange={(newVal: number[]) => setFieldValue('qkTopFraction', newVal[0])}
+                                      min={GRAPH_QKTOPFRACTION_MIN}
+                                      max={GRAPH_QKTOPFRACTION_MAX}
+                                      disabled={isGenerating}
+                                      step={0.05}
+                                      className="relative flex h-4 w-full flex-1 touch-none select-none items-center"
+                                    >
+                                      <RadixSlider.Track className="relative h-1.5 w-full flex-grow overflow-hidden rounded-full bg-slate-200">
+                                        <RadixSlider.Range className="absolute h-full rounded-full bg-sky-600" />
+                                      </RadixSlider.Track>
+                                      <RadixSlider.Thumb className="block h-4 w-4 rounded-full border-2 border-sky-600 bg-white shadow transition-colors focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50" />
+                                    </RadixSlider.Root>
+                                  </div>
+                                  {errors.qkTopFraction && touched.qkTopFraction && (
+                                    <p className="mt-1 text-xs text-red-500">{errors.qkTopFraction}</p>
+                                  )}
+                                </div>
+                                <div>
+                                  <Label
+                                    htmlFor="qkTopk"
+                                    className="h-6 w-12 border-slate-300 px-0 text-left text-slate-500 md:text-[11px]"
+                                  >
+                                    QK Top K
+                                  </Label>
+                                  <div className="mt-0.5 flex items-center space-x-2">
+                                    <Input
+                                      id="qkTopk"
+                                      name="qkTopk"
+                                      type="number"
+                                      value={values.qkTopk}
+                                      onChange={handleChange}
+                                      onBlur={handleBlur}
+                                      disabled={isGenerating}
+                                      className="h-6 w-12 border-slate-300 px-0 text-center text-slate-600 md:text-[11px]"
+                                      min={GRAPH_QKTOPK_MIN}
+                                      max={GRAPH_QKTOPK_MAX}
+                                      step={1}
+                                    />
+                                    <RadixSlider.Root
+                                      name="qkTopk"
+                                      value={[values.qkTopk]}
+                                      onValueChange={(newVal: number[]) => setFieldValue('qkTopk', newVal[0])}
+                                      min={GRAPH_QKTOPK_MIN}
+                                      max={GRAPH_QKTOPK_MAX}
+                                      disabled={isGenerating}
+                                      step={1}
+                                      className="relative flex h-4 w-full flex-1 touch-none select-none items-center"
+                                    >
+                                      <RadixSlider.Track className="relative h-1.5 w-full flex-grow overflow-hidden rounded-full bg-slate-200">
+                                        <RadixSlider.Range className="absolute h-full rounded-full bg-sky-600" />
+                                      </RadixSlider.Track>
+                                      <RadixSlider.Thumb className="block h-4 w-4 rounded-full border-2 border-sky-600 bg-white shadow transition-colors focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50" />
+                                    </RadixSlider.Root>
+                                  </div>
+                                  {errors.qkTopk && touched.qkTopk && (
+                                    <p className="mt-1 text-xs text-red-500">{errors.qkTopk}</p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1058,7 +1199,6 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                                     className="h-5 w-5 min-w-5 self-start px-0 text-xs"
                                     disabled={index !== chatPrompts.length - 1 || isGenerating}
                                     onClick={() => {
-                                      // eslint-disable-next-line
                                       setChatPrompts(chatPrompts.filter((_, i) => i !== index));
                                     }}
                                   >
@@ -1175,7 +1315,6 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                                     className="h-5 w-5 min-w-5 self-start px-0 text-xs"
                                     disabled={index !== chatPrompts.length - 1 || isGenerating}
                                     onClick={() => {
-                                      // eslint-disable-next-line
                                       setChatPrompts(chatPrompts.filter((_, i) => i !== index));
                                     }}
                                   >
@@ -1254,6 +1393,12 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                       </div>
                     </div>
                     <div className="flex-1">
+                      {tokenizeError && (
+                        <div className="mb-2 mt-1.5 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-600">
+                          <span className="font-medium">Tokenization error: </span>
+                          {tokenizeError}
+                        </div>
+                      )}
                       {isTokenizing ? (
                         <div className="mt-1.5 flex w-full flex-row items-center justify-start gap-x-0.5 pb-2 text-xs text-sky-700">
                           <LoadingSquare className="mr-1 h-5 w-5" size={20} />
@@ -1358,9 +1503,11 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                       {errors.prompt && touched.prompt && <p className="mt-1 text-xs text-red-500">{errors.prompt}</p>}
                       {graphTokenizeResponse &&
                         !isTokenizing &&
-                        graphTokenizeResponse.input_tokens.length > GRAPH_MAX_TOKENS && (
+                        graphTokenizeResponse.input_tokens.length >
+                          (LORSA_MODELS.includes(values.modelId) ? LORSA_MAX_TOKENS : GRAPH_MAX_TOKENS) && (
                           <p className="mt-1 text-xs text-red-500">
-                            Prompt exceeds maximum token limit of {GRAPH_MAX_TOKENS}.
+                            Prompt exceeds maximum token limit of{' '}
+                            {LORSA_MODELS.includes(values.modelId) ? LORSA_MAX_TOKENS : GRAPH_MAX_TOKENS}.
                           </p>
                         )}
                       {isInstructAndDoesntStartWithSpecialToken(values.modelId, values.prompt) && (
@@ -1415,6 +1562,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                             setGraphTokenizeResponse(null);
                             setEstimatedTime(null);
                             setError(null);
+                            setTokenizeError(null);
                             setChatPrompts([]);
                           }
                         }}
@@ -1432,7 +1580,8 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                           !dirty ||
                           Object.keys(errors).length > 0 ||
                           (graphTokenizeResponse !== null &&
-                            graphTokenizeResponse.input_tokens.length > GRAPH_MAX_TOKENS)
+                            graphTokenizeResponse.input_tokens.length >
+                              (LORSA_MODELS.includes(values.modelId) ? LORSA_MAX_TOKENS : GRAPH_MAX_TOKENS))
                         }
                         className="w-full text-xs sm:w-auto"
                       >
@@ -1485,6 +1634,7 @@ export default function GenerateGraphModal({ showGenerateModal }: { showGenerate
                   setGraphTokenizeResponse(null);
                   setEstimatedTime(null);
                   setError(null);
+                  setTokenizeError(null);
                   setChatPrompts([]);
                 }}
                 disabled={isGenerating}

@@ -3,10 +3,13 @@
 const withMDX = require('@next/mdx')();
 
 const nextConfig = {
+  outputFileTracingRoot: __dirname,
+  outputFileTracingIncludes: {
+    '/api-doc': ['./app/api/**/*.{ts,tsx}'],
+  },
   pageExtensions: ['js', 'jsx', 'mdx', 'ts', 'tsx'],
   output: 'standalone', // for docker
   reactStrictMode: false,
-  swcMinify: true,
   compress: true,
   compiler: {
     // Remove console logs only in production
@@ -70,14 +73,22 @@ const nextConfig = {
         destination: '/graph',
         permanent: true,
       },
+      {
+        source: '/problems',
+        destination: '/explorer',
+        permanent: true,
+      },
+      {
+        source: '/problems/:id',
+        destination: '/explorer/:id',
+        permanent: true,
+      },
     ];
   },
   // https://github.com/mjmlio/mjml/issues/2562
   // https://github.com/vercel/next.js/issues/50042
   // runpod-sdk needs to be external because it requires its own package.json at runtime
-  experimental: {
-    serverComponentsExternalPackages: ['mjml', 'runpod-sdk'],
-  },
+  serverExternalPackages: ['mjml', 'runpod-sdk'],
   // https://github.com/aws-amplify/amplify-js/issues/11030
   webpack: (config, { webpack, isServer, nextRuntime }) => {
     // https://github.com/handlebars-lang/handlebars.js/issues/953
@@ -134,17 +145,6 @@ module.exports = withSentryConfig(module.exports, {
   // Upload a larger set of source maps for prettier stack traces (increases build time)
   widenClientFileUpload: true,
 
-  // Automatically annotate React components to show their full name in breadcrumbs and session replay
-  reactComponentAnnotation: {
-    enabled: true,
-  },
-
-  // Uncomment to route browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers.
-  // This can increase your server load as well as your hosting bill.
-  // Note: Check that the configured route will not match with your Next.js middleware, otherwise reporting of client-
-  // side errors will fail.
-  // tunnelRoute: "/monitoring",
-
   // Hides source maps from generated client bundles
   hideSourceMaps: true,
   telemetry: false,
@@ -153,12 +153,18 @@ module.exports = withSentryConfig(module.exports, {
     deleteSourcemapsAfterUpload: true,
   },
 
-  // Automatically tree-shake Sentry logger statements to reduce bundle size
-  disableLogger: true,
+  webpack: {
+    // Automatically annotate React components to show their full name in breadcrumbs and session replay
+    reactComponentAnnotation: {
+      enabled: true,
+    },
 
-  // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)
-  // See the following for more information:
-  // https://docs.sentry.io/product/crons/
-  // https://vercel.com/docs/cron-jobs
-  automaticVercelMonitors: true,
+    // Automatically tree-shake Sentry logger statements to reduce bundle size
+    treeshake: {
+      removeDebugLogging: true,
+    },
+
+    // Enables automatic instrumentation of Vercel Cron Monitors.
+    automaticVercelMonitors: true,
+  },
 });

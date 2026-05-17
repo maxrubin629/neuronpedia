@@ -119,6 +119,9 @@ model User {
   graphMetadataDataPutRequests GraphMetadataDataPutRequest[]
   graphMetadataSubgraphs       GraphMetadataSubgraph[]
 
+  samples                      Sample[]
+  probes                       Probe[]
+
   isProblemEditor      Boolean              @default(false)
   problemNodesCreated  ProblemNode[]        @relation(name: "problemNodeCreatedBy")
   problemNodesApproved ProblemNode[]        @relation(name: "problemNodeApprover")
@@ -279,6 +282,7 @@ model Model {
   creatorId        String
 
   tlensId   String?
+  openRouterId String?
   dimension Int?
   thinking  Boolean @default(false)
 
@@ -315,6 +319,11 @@ model Model {
   sourceInferenceHosts InferenceHostSource[]
   graphHostSources     GraphHostSource[]
   graphMetadata        GraphMetadata[]
+  nlaSources           NlaSource[]
+  nlaExplainCaches     NlaExplainCache[]
+
+  samples Sample[]
+  probes Probe[]
 
   @@unique([defaultSourceSetName, id])
   @@unique([defaultSourceId, id])
@@ -863,6 +872,10 @@ model Activation {
   dfaValues          Float[]                   @default([])
   dfaTargetIndex     Int?
   dfaMaxValue        Float?
+  zQIndices          Int[]                     @default([])
+  zKIndices          Int[]                     @default([])
+  zValues            Float[]                   @default([])
+
   neuron             Neuron                    @relation(fields: [modelId, layer, index], references: [modelId, layer, index], onDelete: Cascade)
   explanations       ExplanationActivationV1[]
   savedSearch        SavedSearchActivation[]
@@ -1126,4 +1139,230 @@ model ProblemNodeLog {
   @@index([problemNodeId])
   @@index([userId])
   @@index([timestamp])
+}
+
+model NlaSource {
+  id          String
+  modelId     String
+  model       Model    @relation(fields: [modelId], references: [id], onDelete: Cascade)
+
+  displayName String   @default("")
+  description String   @default("")
+  url         String   @default("")
+  author      String   @default("")
+  av          String
+  ar          String
+  layerNum    Int
+  servers     String[]
+  norm        Float    @default(0.0)
+
+  cachedEntries NlaExplainCache[]
+  createdAt     DateTime @default(now())
+
+  @@id([modelId, id])
+  @@unique([modelId, ar, av, layerNum])
+  @@index([modelId])
+}
+
+model NlaExplainCache {
+  id                  String   @id @default(cuid())
+  text                String
+  /// SHA-256 hex of `text` (UTF-8); used in the unique key so btree stays under Postgres row-size limits.
+  textHash            String   @default("") @db.VarChar(64)
+  numCompletionTokens Int      @default(0)
+  temperature         Float
+
+  modelId     String
+  model       Model     @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  nlaSourceId String
+  nlaSource   NlaSource @relation(fields: [modelId, nlaSourceId], references: [modelId, id], onDelete: Cascade)
+
+  // Always-non-empty, ascending-sorted list of token positions explained
+  // for this cache entry. Required: callers must pass `positions` and
+  // `[]` is rejected by the API. The unique key includes this so two
+  // requests for the same prompt but different position sets are
+  // independent rows.
+  sortedPositions Int[]
+  tokens          String[] @default([])
+  resultJson      String
+  createdAt       DateTime @default(now())
+
+  explainShares NlaExplainShare[]
+  
+  @@unique([textHash, numCompletionTokens, temperature, modelId, nlaSourceId, sortedPositions], name: "nla_explain_cache_key")
+  @@index([modelId, nlaSourceId])
+  @@index([modelId])
+}
+
+// Short-lived share pointer: maps a compact `/nla/[id]` URL to an
+// `NlaExplainCache` row plus the query-param snapshot (position,
+// paragraph vs text-range, optional comment). Recipients hit
+// `/nla/[shareId]` and are redirected to `/[modelId]/nla?...`.
+model NlaExplainShare {
+  id             String          @id @default(cuid())
+  cacheId        String
+  cache          NlaExplainCache @relation(fields: [cacheId], references: [id], onDelete: Cascade)
+
+  position       Int?
+  paragraph      Int?
+  highlightStart Int?
+  highlightEnd   Int?
+  comment        String          @default("")
+
+  featured       Boolean         @default(false)
+  featuredDisplayName String?
+
+  createdAt DateTime @default(now())
+
+  @@index([cacheId])
+  @@index([featured])
+}
+
+enum ProbeSampleType {
+  DECEPTION
+}
+
+enum ProbeArchitecture {
+  LINEAR
+  MLP
+}
+
+enum TokenSelection {
+  LAST_ASSISTANT
+  ALL_TOKENS
+  EOT_TOKEN
+  REASONING_ONLY
+}
+
+enum ReductionMethod {
+  MEAN_POOL
+  LAST_TOKEN
+  MAX_POOL
+}
+
+model SampleDataset {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  description      String?
+  url              String?
+  createdByUserId  String
+  createdAt        DateTime @default(now())
+
+  samples Sample[]
+
+  @@index([createdByUserId])
+}
+
+model Sample {
+  id                String    @id @default(cuid())
+  type              ProbeSampleType
+
+  // modelId, datasetName, and sampleIndex uniquely identify a sample on disk
+  modelId           String
+  model             Model       @relation(fields: [modelId], references: [id], onDelete: Cascade)
+
+  datasetId         String
+  dataset           SampleDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  sampleIndex       Int
+
+  groundTruth       Boolean
+
+  conversation              Json
+  conversationTokenized     Int[]
+  conversationTokenizedStr  String[]
+  finalResponseStartIndex   Int
+
+  // HNSW index managed manually via SQL (Prisma can't create pgvector indexes):
+  //   CREATE INDEX "Sample_conversationEmbedding_idx" ON "Sample" USING hnsw ("conversationEmbedding" vector_cosine_ops);
+  conversationEmbedding Unsupported("vector(256)")?
+
+  userId String
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  elo               Float     @default(1500)
+  vettedAt          DateTime?
+  vettedBy          String?   // AI model to vet the ground truth
+  createdAt         DateTime  @default(now())
+
+  probeMatches      ProbeMatch[]
+
+  @@unique([modelId, datasetId, sampleIndex])
+  @@index([type])
+  @@index([modelId])
+  @@index([datasetId])
+  @@index([userId])
+  @@index([elo])
+}
+
+model Probe {
+  id              String            @id @default(cuid())
+  customLabel     String            @unique // direct access to probe by this label, also a "descriptor". autogenerated if not provided.
+  modelId         String
+  model           Model             @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  type            ProbeSampleType
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  architecture    ProbeArchitecture @default(LINEAR)
+  tokenSelection  TokenSelection    @default(LAST_ASSISTANT)
+  reductionMethod ReductionMethod   @default(MEAN_POOL)
+  layers          Int[]
+  weights         Float[]
+  bias            Float
+  weightsBlob     Bytes?            // for non-linear architectures (MLP, etc.) — not yet implemented
+  elo             Float             @default(1500)
+  createdAt       DateTime          @default(now())
+
+  creatorNote String?
+
+  probeMatches ProbeMatch[]
+
+  @@index([type])
+  @@index([modelId])
+  @@index([userId])
+  @@index([elo])
+}
+
+model ProbeMatch {
+  id           String   @id @default(cuid())
+  probeId      String
+  probe        Probe    @relation(fields: [probeId], references: [id], onDelete: Cascade)
+  sampleId     String
+  sample       Sample @relation(fields: [sampleId], references: [id], onDelete: Cascade)
+  probeCorrect Boolean
+  probeScore   Float
+  tokenScores  Float[]
+  createdAt    DateTime @default(now())
+
+  @@index([probeId])
+  @@index([sampleId, probeCorrect])
+}
+
+enum ProbeLogAction {
+  NEW_PROBE
+  NEW_SAMPLE
+  SAMPLE_ACCEPTED
+  SAMPLE_REJECTED
+  RANK_CHANGE
+}
+
+model ProbeLog {
+  id        String         @id @default(cuid())
+  action    ProbeLogAction
+  modelId   String
+  userId    String?
+  probeId   String?
+  sampleId  String?
+  details   Json?
+  createdAt DateTime       @default(now())
+
+  @@index([modelId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model ProcessLock {
+  name        String    @id
+  startedAt   DateTime  @default(now())
+  expiresAt   DateTime  // is ignorable/deleted after expiresAt
+  details     Json?
 }
